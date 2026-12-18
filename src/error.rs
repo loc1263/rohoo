@@ -5,6 +5,9 @@
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+
+use crate::lang::Lang;
+use crate::messages::Msg;
 #[cfg(any(feature = "chart", feature = "quote", feature = "screener"))]
 use serde::Deserialize;
 #[cfg(feature = "info")]
@@ -15,7 +18,7 @@ pub enum Error {
     #[error("{0}")]
     Status(StatusError),
 
-    #[error("error de red: {0}")]
+    #[error("{0}")]
     Network(#[from] reqwest::Error),
 
     #[error("{message}")]
@@ -45,11 +48,19 @@ pub enum Error {
     #[error("rohoo: limiter: {0}")]
     Limiter(Box<dyn std::error::Error + Send + Sync>),
 
-    #[error("agotados {attempts} intentos: {source}")]
-    Exhausted { attempts: u32, source: Box<Error> },
+    #[error("{}: {source}", Msg::Exhausted { attempts: *.attempts }.text(*.lang))]
+    Exhausted {
+        attempts: u32,
+        source: Box<Error>,
+        lang: Lang,
+    },
 
-    #[error("rate limit: agotados {retries} reintentos: {source}")]
-    RateLimitExhausted { retries: u32, source: Box<Error> },
+    #[error("{}: {source}", Msg::RateLimitExhausted { retries: *.retries }.text(*.lang))]
+    RateLimitExhausted {
+        retries: u32,
+        source: Box<Error>,
+        lang: Lang,
+    },
 
     #[error("{context}: {source}")]
     Context { context: String, source: Box<Error> },
@@ -67,7 +78,7 @@ pub struct StatusError {
 
 impl std::fmt::Display for StatusError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "HTTP {} en {}: {}", self.status_code, self.url, self.body)
+        write!(f, "HTTP {} {}: {}", self.status_code, self.url, self.body)
     }
 }
 
@@ -141,8 +152,12 @@ pub(crate) fn parse_retry_after(h: &str, now: DateTime<Utc>) -> Duration {
 }
 
 #[cfg(feature = "info")]
-pub(crate) fn quote_summary_api_error(ticker: &str, api_err: &Value) -> Error {
-    let message = format!("rohoo: quoteSummary de {ticker} devolvió error: {api_err}");
+pub(crate) fn quote_summary_api_error(ticker: &str, api_err: &Value, lang: Lang) -> Error {
+    let message = Msg::QuoteSummaryApi {
+        ticker,
+        detail: &api_err.to_string(),
+    }
+    .text(lang);
     let code = api_err.get("code").and_then(Value::as_str).unwrap_or("");
     let desc = api_err.get("description").and_then(Value::as_str).unwrap_or("");
     let lower = format!("{code} {desc}").to_lowercase();
@@ -165,26 +180,27 @@ pub(crate) fn quote_summary_api_error(ticker: &str, api_err: &Value) -> Error {
 }
 
 #[cfg(feature = "chart")]
-pub(crate) fn chart_api_error(ticker: &str, code: &str, description: &str) -> Error {
+pub(crate) fn chart_api_error(ticker: &str, code: &str, description: &str, lang: Lang) -> Error {
     let msg = format!("{code}: {description}").trim().to_string();
     let lower = format!("{code} {description}").to_lowercase();
+    let tagged = || Msg::ChartError { ticker, msg: &msg }.text(lang);
     if lower.contains("too many") {
         return Error::RateLimit {
-            message: format!("rohoo: chart de {ticker}: {msg}"),
+            message: tagged(),
             source: None,
         };
     }
     if code.eq_ignore_ascii_case("Not Found") || lower.contains("no data found") {
         return Error::NotFound {
-            message: format!("rohoo: chart de {ticker}: {msg}"),
+            message: tagged(),
             source: None,
         };
     }
-    Error::Api(format!("rohoo: chart de {ticker} devolvió error: {msg}"))
+    Error::Api(Msg::ChartApi { ticker, msg: &msg }.text(lang))
 }
 
 #[cfg(any(feature = "quote", feature = "screener"))]
-pub(crate) fn finance_api_error(what: &str, code: &str, description: &str) -> Error {
+pub(crate) fn finance_api_error(what: &str, code: &str, description: &str, lang: Lang) -> Error {
     let msg = format!("{code}: {description}").trim().to_string();
     let lower = msg.to_lowercase();
     if lower.contains("too many") {
@@ -199,7 +215,7 @@ pub(crate) fn finance_api_error(what: &str, code: &str, description: &str) -> Er
             source: None,
         };
     }
-    Error::Api(format!("rohoo: {what} devolvió error: {msg}"))
+    Error::Api(Msg::FinanceApi { what, msg: &msg }.text(lang))
 }
 
 #[cfg(any(feature = "chart", feature = "quote", feature = "screener"))]
@@ -259,10 +275,10 @@ pub(crate) fn finance_error_in(body: &[u8]) -> Option<ApiErrorBody> {
 }
 
 #[cfg(any(feature = "quote", feature = "screener"))]
-pub(crate) fn finance_rate_limit(what: String) -> impl Fn(&[u8]) -> Option<Error> + Send + Sync {
+pub(crate) fn finance_rate_limit(what: String, lang: Lang) -> impl Fn(&[u8]) -> Option<Error> + Send + Sync {
     move |b| {
         let e = finance_error_in(b)?;
-        Some(finance_api_error(&what, &e.code, &e.description))
+        Some(finance_api_error(&what, &e.code, &e.description, lang))
     }
 }
 
@@ -294,6 +310,7 @@ mod tests {
         let e = Error::Exhausted {
             attempts: 4,
             source: Box::new(status(429)),
+            lang: Lang::En,
         };
         assert!(e.is_rate_limit());
         assert_eq!(e.status().unwrap().status_code, 429);
@@ -302,6 +319,7 @@ mod tests {
             Error::Exhausted {
                 attempts: 2,
                 source: Box::new(status(401)),
+                lang: Lang::En,
             },
         );
         assert!(e.is_unauthorized());
@@ -333,30 +351,47 @@ mod tests {
         let nf = quote_summary_api_error(
             "X",
             &json!({"code": "Not Found", "description": "Quote not found"}),
+            Lang::En,
         );
         assert!(nf.is_not_found());
-        let rl = quote_summary_api_error("X", &json!({"code": "Too Many Requests", "description": ""}));
+        let rl = quote_summary_api_error(
+            "X",
+            &json!({"code": "Too Many Requests", "description": ""}),
+            Lang::En,
+        );
         assert!(rl.is_rate_limit());
-        let other = quote_summary_api_error("X", &json!({"code": "boom"}));
+        let other = quote_summary_api_error("X", &json!({"code": "boom"}), Lang::En);
         assert!(!other.is_not_found() && !other.is_rate_limit());
-        assert!(other.to_string().contains("quoteSummary de X"));
+        assert!(other.to_string().contains("quoteSummary for X"));
     }
 
     #[cfg(all(feature = "chart", any(feature = "quote", feature = "screener")))]
     #[test]
     fn chart_and_finance_errors() {
-        assert!(chart_api_error("X", "Not Found", "No data found, symbol may be delisted").is_not_found());
-        assert!(chart_api_error("X", "Too Many Requests", "Rate limited").is_rate_limit());
-        assert!(matches!(chart_api_error("X", "other", "d"), Error::Api(_)));
-        assert!(finance_api_error("screener", "Not Found", "x").is_not_found());
-        assert!(finance_api_error("screener", "x", "too many requests").is_rate_limit());
-        assert!(matches!(finance_api_error("screener", "x", "y"), Error::Api(_)));
+        assert!(chart_api_error(
+            "X",
+            "Not Found",
+            "No data found, symbol may be delisted",
+            Lang::En
+        )
+        .is_not_found());
+        assert!(chart_api_error("X", "Too Many Requests", "Rate limited", Lang::En).is_rate_limit());
+        assert!(matches!(
+            chart_api_error("X", "other", "d", Lang::En),
+            Error::Api(_)
+        ));
+        assert!(finance_api_error("screener", "Not Found", "x", Lang::En).is_not_found());
+        assert!(finance_api_error("screener", "x", "too many requests", Lang::En).is_rate_limit());
+        assert!(matches!(
+            finance_api_error("screener", "x", "y", Lang::En),
+            Error::Api(_)
+        ));
     }
 
     #[cfg(feature = "chart")]
     #[test]
     fn with_source_keeps_both_classifications() {
-        let e = with_source(chart_api_error("X", "Not Found", "d"), status(404));
+        let e = with_source(chart_api_error("X", "Not Found", "d", Lang::En), status(404));
         assert!(e.is_not_found());
         assert_eq!(e.status().unwrap().status_code, 404);
     }

@@ -70,7 +70,7 @@ async fn invalid_crumb_response_fails_the_build() {
         .build()
         .await
         .unwrap_err();
-    assert!(err.to_string().contains("respuesta de crumb inválida"), "{err}");
+    assert!(err.to_string().contains("invalid crumb response"), "{err}");
 }
 
 #[tokio::test]
@@ -132,7 +132,7 @@ async fn attempts_are_exhausted_and_the_last_error_is_kept() {
     let (c, sleeps) = client_recording_sleeps(&s, Client::builder()).await;
     let err = chart(&c).await.unwrap_err();
     assert!(matches!(err, Error::Exhausted { attempts: 4, .. }), "{err}");
-    assert!(err.to_string().contains("agotados 4 intentos"));
+    assert!(err.to_string().contains("all 4 attempts failed"));
     assert_eq!(err.status().unwrap().status_code, 500);
     assert_eq!(hits(&s, "/v8/finance/chart/AAPL").await, 4);
     assert_eq!(sleeps.lock().unwrap().len(), 3);
@@ -175,7 +175,7 @@ async fn network_errors_are_retried() {
         .unwrap();
     let err = chart(&c).await.unwrap_err();
     assert!(
-        matches!(err, Error::Exhausted { attempts: 2, ref source } if matches!(**source, Error::Network(_))),
+        matches!(err, Error::Exhausted { attempts: 2, ref source, .. } if matches!(**source, Error::Network(_))),
         "{err}"
     );
 }

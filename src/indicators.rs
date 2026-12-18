@@ -5,34 +5,63 @@
 use std::fmt;
 
 use crate::bars::{closes, highs, lows, volumes, Bar};
+use crate::lang::Lang;
 use crate::ta::{self, BbSignal, Cross, RsiSignal};
 
-impl fmt::Display for Cross {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Cross::Golden => "Golden Cross",
-            Cross::Death => "Death Cross",
-        })
+impl Cross {
+    pub fn text(self, lang: Lang) -> &'static str {
+        match (self, lang) {
+            (Cross::Golden, Lang::En | Lang::Es) => "Golden Cross",
+            (Cross::Death, Lang::En | Lang::Es) => "Death Cross",
+            (Cross::Golden, Lang::Zh) => "金叉",
+            (Cross::Death, Lang::Zh) => "死叉",
+            (Cross::Golden, Lang::Ja) => "ゴールデンクロス",
+            (Cross::Death, Lang::Ja) => "デッドクロス",
+        }
     }
 }
 
-impl fmt::Display for RsiSignal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            RsiSignal::Overbought => "Sobrecompra",
-            RsiSignal::Oversold => "Sobreventa",
-        })
+impl RsiSignal {
+    pub fn text(self, lang: Lang) -> &'static str {
+        match (self, lang) {
+            (RsiSignal::Overbought, Lang::En) => "Overbought",
+            (RsiSignal::Oversold, Lang::En) => "Oversold",
+            (RsiSignal::Overbought, Lang::Es) => "Sobrecompra",
+            (RsiSignal::Oversold, Lang::Es) => "Sobreventa",
+            (RsiSignal::Overbought, Lang::Zh) => "超买",
+            (RsiSignal::Oversold, Lang::Zh) => "超卖",
+            (RsiSignal::Overbought, Lang::Ja) => "買われ過ぎ",
+            (RsiSignal::Oversold, Lang::Ja) => "売られ過ぎ",
+        }
     }
 }
 
-impl fmt::Display for BbSignal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            BbSignal::AboveUpper => "Sobre banda superior",
-            BbSignal::BelowLower => "Bajo banda inferior",
-        })
+impl BbSignal {
+    pub fn text(self, lang: Lang) -> &'static str {
+        match (self, lang) {
+            (BbSignal::AboveUpper, Lang::En) => "Above upper band",
+            (BbSignal::BelowLower, Lang::En) => "Below lower band",
+            (BbSignal::AboveUpper, Lang::Es) => "Sobre banda superior",
+            (BbSignal::BelowLower, Lang::Es) => "Bajo banda inferior",
+            (BbSignal::AboveUpper, Lang::Zh) => "突破上轨",
+            (BbSignal::BelowLower, Lang::Zh) => "跌破下轨",
+            (BbSignal::AboveUpper, Lang::Ja) => "上限バンド超え",
+            (BbSignal::BelowLower, Lang::Ja) => "下限バンド割れ",
+        }
     }
 }
+
+macro_rules! display_in_english {
+    ($($t:ty),*) => {$(
+        impl fmt::Display for $t {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(self.text(Lang::En))
+            }
+        }
+    )*};
+}
+
+display_in_english!(Cross, RsiSignal, BbSignal);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct IndicatorSet {
@@ -465,13 +494,13 @@ mod tests {
     }
 
     #[test]
-    fn signals_have_the_original_texts() {
+    fn signals_display_in_english() {
         assert_eq!(Cross::Golden.to_string(), "Golden Cross");
         assert_eq!(Cross::Death.to_string(), "Death Cross");
-        assert_eq!(RsiSignal::Overbought.to_string(), "Sobrecompra");
-        assert_eq!(RsiSignal::Oversold.to_string(), "Sobreventa");
-        assert_eq!(BbSignal::AboveUpper.to_string(), "Sobre banda superior");
-        assert_eq!(BbSignal::BelowLower.to_string(), "Bajo banda inferior");
+        assert_eq!(RsiSignal::Overbought.to_string(), "Overbought");
+        assert_eq!(RsiSignal::Oversold.to_string(), "Oversold");
+        assert_eq!(BbSignal::AboveUpper.to_string(), "Above upper band");
+        assert_eq!(BbSignal::BelowLower.to_string(), "Below lower band");
     }
 
     #[test]

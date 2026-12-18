@@ -15,6 +15,7 @@ use crate::error::{
     finance_api_error, finance_error_in, finance_rate_limit, with_source, ApiErrorBody, Error, Result,
 };
 use crate::json::{as_f64, as_i64, raw_value};
+use crate::messages::Msg;
 
 pub const QUOTE_BATCH_SIZE: usize = 100;
 
@@ -89,7 +90,7 @@ impl Client {
 
     async fn quote_batch(&self, batch: &[String]) -> Result<Vec<Quote>> {
         let what = if batch.len() == 1 {
-            format!("quote de {}", batch[0])
+            format!("quote {}", batch[0])
         } else {
             "quote".to_string()
         };
@@ -100,7 +101,8 @@ impl Client {
             ("lang", "en-US"),
             ("region", "US"),
         ];
-        let check = finance_rate_limit(what.clone());
+        let lang = self.lang();
+        let check = finance_rate_limit(what.clone(), lang);
         let raw = match self
             .authed_request(Method::GET, "/v7/finance/quote", &query, None, Some(&check))
             .await
@@ -110,17 +112,24 @@ impl Client {
                 let api = err
                     .status()
                     .and_then(|s| finance_error_in(s.body.as_bytes()))
-                    .map(|e| finance_api_error(&what, &e.code, &e.description));
+                    .map(|e| finance_api_error(&what, &e.code, &e.description, lang));
                 return Err(match api {
                     Some(api) => with_source(api, err),
                     None => err,
                 });
             }
         };
-        let r: QuoteEnvelope = serde_json::from_slice(&raw)
-            .map_err(|e| Error::Parse(format!("rohoo: no se pudo parsear la respuesta de {what}: {e}")))?;
+        let r: QuoteEnvelope = serde_json::from_slice(&raw).map_err(|e| {
+            Error::Parse(
+                Msg::ResponseParse {
+                    what: &what,
+                    err: &e.to_string(),
+                }
+                .text(lang),
+            )
+        })?;
         if let Some(e) = r.quote_response.error {
-            return Err(finance_api_error(&what, &e.code, &e.description));
+            return Err(finance_api_error(&what, &e.code, &e.description, lang));
         }
         Ok(r.quote_response
             .result

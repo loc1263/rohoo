@@ -1,6 +1,6 @@
 # Referencia de rohoo
 
-[English](api.md) | Español
+[English](api.md) | Español | [简体中文](api.zh.md) | [日本語](api.ja.md)
 
 Guía de todo lo que expone la librería, agrupado por feature de Cargo. Para instalar y empezar, ver el [README](../README.es.md).
 
@@ -19,6 +19,7 @@ Guía de todo lo que expone la librería, agrupado por feature de Cargo. Para in
 - [Utilidades de velas](#utilidades-de-velas)
 - [Endpoints propios y utilidades JSON (`client`)](#endpoints-propios-y-utilidades-json-client)
 - [Concurrencia](#concurrencia)
+- [Idiomas](#idiomas)
 - [Errores](#errores)
 
 ## Features
@@ -37,7 +38,7 @@ Por defecto se activa todo salvo `native-tls`. Cada endpoint es un feature indep
 | `rustls-tls` (default) | TLS con `rustls` | `client` |
 | `native-tls` | TLS del sistema operativo | `client` |
 
-Sin ningún feature quedan disponibles `Bar`, `ChartMeta`, `ChartResult` y las utilidades de velas: dependen solo de `chrono` y `chrono-tz`.
+Sin ningún feature quedan disponibles `Bar`, `ChartMeta`, `ChartResult`, `Lang` y las utilidades de velas: dependen solo de `chrono` y `chrono-tz`.
 
 Sin `rustls-tls` ni `native-tls`, el cliente solo habla http y Yahoo exige https.
 
@@ -67,6 +68,7 @@ let client = Client::builder().lazy_bootstrap().build().await?;
 | `consent_url(url)` | Cambia la URL que fija la cookie de sesión (por defecto `https://fc.yahoo.com`) |
 | `user_agent(ua)` | Cambia el `User-Agent` |
 | `retry_policy(RetryPolicy)` | Reemplaza la política de reintentos |
+| `lang(Lang)` | Idioma de los mensajes de error que genera este cliente (por defecto inglés) |
 | `lazy_bootstrap()` | `build` no hace requests: la cookie y el crumb se obtienen la primera vez que un endpoint los necesita o tras un HTTP 401. Chart nunca los exige |
 | `limiter(impl Limiter)` | Espera antes de cada request HTTP |
 | `request_hook(f)` | Llama a `f` después de cada request HTTP |
@@ -325,6 +327,25 @@ let results = parallel_map(symbols, 8, |s| {
 
 `parallel_map(items, workers, f)` corre `f` sobre cada elemento con hasta `workers` en vuelo y devuelve los resultados en el mismo orden que `items`. `workers` 0 se toma como 1. El ritmo real de las requests lo fija `ClientBuilder::limiter`, no `workers`. Cancelar el futuro cancela los elementos en curso y no inicia los pendientes.
 
+## Idiomas
+
+`Lang` elige el idioma de los textos que produce la librería: `En` (por defecto), `Es`, `Zh` y `Ja`.
+
+```rust
+let client = Client::builder().lang(Lang::Zh).build().await?;
+assert_eq!(client.lang(), Lang::Zh);
+```
+
+| Elemento | Comportamiento |
+|---|---|
+| `ClientBuilder::lang(lang)` | Los mensajes de error que genera ese cliente (parámetros inválidos, fallas de parseo, errores de la API de Yahoo, reintentos agotados) salen en `lang` |
+| `Client::lang()` | El idioma con que se creó el cliente |
+| `Lang::from_tag("zh-CN")`, `"ja".parse::<Lang>()` | Interpretan una etiqueta de idioma; ignoran región y mayúsculas. `Lang::tag()` devuelve `"en"`, `"es"`, `"zh"` o `"ja"`; `Lang::ALL` lista los cuatro |
+| `Cross::text(lang)`, `RsiSignal::text(lang)`, `BbSignal::text(lang)` | Texto de la señal en `lang`; `Display` siempre es inglés |
+| `Query::to_json_in(lang)` | Como `to_json`, con el error en `lang`; `to_json` y `Display` usan inglés |
+
+No se traducen: el código y la descripción que Yahoo manda en sus propios errores, los errores de `reqwest`, la línea de estado HTTP (`HTTP 404 <url>: <cuerpo>`) y los mensajes internos pensados para desarrolladores. `Lang` está disponible sin ningún feature.
+
 ## Errores
 
 Todos los métodos de red devuelven `rohoo::Result<T>`. El texto de los errores no es parte de la API: para clasificarlos usar los métodos, que atraviesan los errores envueltos.
@@ -336,6 +357,6 @@ Todos los métodos de red devuelven `rohoo::Result<T>`. El texto de los errores 
 | `is_unauthorized()` | HTTP 401 que persistió tras renovar el crumb |
 | `status()` | El `StatusError` (código, URL, primeros 300 bytes del cuerpo y `retry_after`), si hubo una respuesta HTTP no 200 |
 
-Variantes de `Error`: `Status`, `Network`, `NotFound`, `RateLimit`, `Api`, `Parse`, `InvalidParams`, `EmptyScreen`, `Limiter`, `Exhausted` (se agotó `max_attempts`), `RateLimitExhausted` (se agotó `max_retries`) y `Context`.
+Variantes de `Error`: `Status`, `Network`, `NotFound`, `RateLimit`, `Api`, `Parse`, `InvalidParams`, `EmptyScreen`, `Limiter`, `Context`, `Exhausted` (se agotó `max_attempts`) y `RateLimitExhausted` (se agotó `max_retries`); estos dos llevan el `lang` del cliente que los produjo.
 
 Cancelación: las llamadas son `async fn`; se cancelan soltando el futuro o con `tokio::time::timeout`.

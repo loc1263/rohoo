@@ -8,6 +8,7 @@ use url::Url;
 
 use crate::client::Client;
 use crate::error::{Error, Result};
+use crate::messages::Msg;
 use crate::transport::BodyCheck;
 use crate::util::encode_query;
 
@@ -22,10 +23,15 @@ impl Client {
         query: &[(&str, &str)],
         body: Option<&B>,
     ) -> Result<Vec<u8>> {
-        let raw = body
-            .map(|b| serde_json::to_vec(b))
-            .transpose()
-            .map_err(|e| Error::Parse(format!("rohoo: cuerpo de {path}: {e}")))?;
+        let raw = body.map(|b| serde_json::to_vec(b)).transpose().map_err(|e| {
+            Error::Parse(
+                Msg::RequestBody {
+                    path,
+                    err: &e.to_string(),
+                }
+                .text(self.lang()),
+            )
+        })?;
         self.authed_request(Method::POST, path, query, raw.as_deref(), None)
             .await
     }
@@ -63,7 +69,14 @@ impl Client {
         };
         let mut u = match Url::parse(&full) {
             Ok(u) if u.host_str().is_some() => u,
-            _ => return Err(Error::InvalidParams(format!("rohoo: ruta inválida {path:?}"))),
+            _ => {
+                return Err(Error::InvalidParams(
+                    Msg::InvalidPath {
+                        path: &format!("{path:?}"),
+                    }
+                    .text(self.lang()),
+                ))
+            }
         };
         let mut pairs: Vec<(String, String)> = u
             .query_pairs()

@@ -11,6 +11,7 @@ use reqwest::Method;
 use crate::client::Client;
 use crate::error::{parse_retry_after, Error, Result, StatusError};
 use crate::hooks::RequestEvent;
+use crate::messages::Msg;
 use crate::retry::is_retryable_status;
 
 pub(crate) type BodyCheck<'a> = &'a (dyn Fn(&[u8]) -> Option<Error> + Send + Sync);
@@ -141,6 +142,7 @@ impl Client {
                         return Err(Error::RateLimitExhausted {
                             retries: rl_retries,
                             source: Box::new(err),
+                            lang: self.lang(),
                         });
                     }
                     rl_retries += 1;
@@ -153,7 +155,7 @@ impl Client {
                 match st.status_code {
                     401 => {
                         if let Err(e) = self.bootstrap().await {
-                            return Err(Error::context("rohoo: re-autenticación tras HTTP 401 falló", e));
+                            return Err(Error::context(Msg::ReauthFailed.text(self.lang()), e));
                         }
                     }
                     429 if !policy.retry_rate_limit => return Err(err),
@@ -170,10 +172,11 @@ impl Client {
             wait = policy.delay(attempts, status.as_ref(), &rnd);
             last_err = Some(err);
         }
-        let source = last_err.expect("el bucle solo termina tras un error");
+        let source = last_err.expect("the loop only ends after an error");
         Err(Error::Exhausted {
             attempts: policy.max_attempts,
             source: Box::new(source),
+            lang: self.lang(),
         })
     }
 }

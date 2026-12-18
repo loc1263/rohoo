@@ -8,6 +8,7 @@ use serde_json::Value;
 use crate::client::Client;
 use crate::error::{Error, Result};
 use crate::json::{as_f64, get_path};
+use crate::messages::Msg;
 use crate::util::{encode_query, path_escape};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -46,9 +47,13 @@ impl Client {
         };
         let body = self.do_get_authed(&build).await?;
         serde_json::from_slice(&body).map_err(|e| {
-            Error::Parse(format!(
-                "rohoo: no se pudo parsear fundamentals-timeseries de {ticker}: {e}"
-            ))
+            Error::Parse(
+                Msg::TimeseriesParse {
+                    ticker,
+                    err: &e.to_string(),
+                }
+                .text(self.lang()),
+            )
         })
     }
 

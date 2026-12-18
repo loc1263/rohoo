@@ -8,6 +8,7 @@ use serde_json::{Map, Value};
 use crate::client::Client;
 use crate::error::{quote_summary_api_error, Error, Result};
 use crate::json::{as_f64, raw_value};
+use crate::messages::Msg;
 use crate::util::{encode_query, path_escape};
 
 pub fn info_modules() -> Vec<String> {
@@ -75,7 +76,7 @@ impl Client {
     ) -> Result<Map<String, Value>> {
         self.ensure_crumb()
             .await
-            .map_err(|e| Error::context(format!("rohoo: quoteSummary de {ticker}"), e))?;
+            .map_err(|e| Error::context(Msg::QuoteSummaryContext { ticker }.text(self.lang()), e))?;
         let modules = modules.iter().map(AsRef::as_ref).collect::<Vec<_>>().join(",");
         let escaped = path_escape(ticker);
         let build = || {
@@ -83,10 +84,17 @@ impl Client {
             format!("{}/v10/finance/quoteSummary/{escaped}?{query}", self.base_url())
         };
         let body = self.do_get_authed(&build).await?;
-        let parsed: SummaryEnvelope = serde_json::from_slice(&body)
-            .map_err(|e| Error::Parse(format!("rohoo: no se pudo parsear quoteSummary de {ticker}: {e}")))?;
+        let parsed: SummaryEnvelope = serde_json::from_slice(&body).map_err(|e| {
+            Error::Parse(
+                Msg::QuoteSummaryParse {
+                    ticker,
+                    err: &e.to_string(),
+                }
+                .text(self.lang()),
+            )
+        })?;
         if let Some(e) = parsed.quote_summary.error.filter(|e| !e.is_null()) {
-            return Err(quote_summary_api_error(ticker, &e));
+            return Err(quote_summary_api_error(ticker, &e, self.lang()));
         }
         let mut merged = Map::new();
         for r in parsed.quote_summary.result.unwrap_or_default() {

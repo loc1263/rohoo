@@ -17,8 +17,11 @@ mod indicators;
 mod info;
 #[cfg(feature = "client")]
 pub mod json;
+mod lang;
 #[cfg(feature = "client")]
 mod limiter;
+#[cfg(feature = "client")]
+mod messages;
 #[cfg(feature = "client")]
 mod parallel;
 #[cfg(feature = "indicators")]
@@ -61,6 +64,7 @@ pub use indicators::{
 pub use info::{flatten_info, info_modules, InfoOptions};
 #[cfg(feature = "client")]
 pub use json::{as_f64, as_i64, as_string, get_path, raw_value};
+pub use lang::Lang;
 #[cfg(feature = "client")]
 pub use limiter::{BoxError, IntervalLimiter, Limiter};
 #[cfg(feature = "client")]

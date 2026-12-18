@@ -60,3 +60,7 @@ required-features = ["indicators", "client"]
 [[test]]
 name = "transport"
 required-features = ["chart", "quote"]
+
+[[test]]
+name = "lang"
+required-features = ["chart", "indicators"]

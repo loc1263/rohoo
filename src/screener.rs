@@ -13,6 +13,8 @@ use crate::error::{
     finance_api_error, finance_error_in, finance_rate_limit, with_source, ApiErrorBody, Error, Result,
 };
 use crate::json::{as_f64, raw_value};
+use crate::lang::Lang;
+use crate::messages::Msg;
 
 pub const SCREEN_MAX_SIZE: usize = 250;
 
@@ -92,15 +94,19 @@ impl Query {
     }
 
     pub fn to_json(&self) -> Result<Value> {
+        self.to_json_in(Lang::default())
+    }
+
+    pub fn to_json_in(&self, lang: Lang) -> Result<Value> {
         if self.is_empty() {
-            return Err(Error::InvalidParams("rohoo: query vacía en el screener".into()));
+            return Err(Error::InvalidParams(Msg::ScreenerEmptyQuery.text(lang)));
         }
         let operands = self
             .operands
             .iter()
             .map(|o| match o {
                 Operand::Value(v) => Ok(v.clone()),
-                Operand::Query(q) => q.to_json(),
+                Operand::Query(q) => q.to_json_in(lang),
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(json!({"operator": self.op, "operands": operands}))
@@ -111,7 +117,7 @@ impl fmt::Display for Query {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.to_json() {
             Ok(v) => write!(f, "{v}"),
-            Err(_) => f.write_str("<query vacía>"),
+            Err(_) => f.write_str("<empty query>"),
         }
     }
 }
@@ -166,12 +172,11 @@ const SCREEN_QUERY: [(&str, &str); 4] = [
 
 impl Client {
     pub async fn screen(&self, p: &ScreenParams) -> Result<ScreenResult> {
+        let lang = self.lang();
         if p.query.is_empty() {
-            return Err(Error::InvalidParams(
-                "rohoo: el screener necesita una Query".into(),
-            ));
+            return Err(Error::InvalidParams(Msg::ScreenerNeedsQuery.text(lang)));
         }
-        let size = screen_size(p.size)?;
+        let size = screen_size(p.size, lang)?;
         let quote_type = if p.quote_type.is_empty() {
             "EQUITY"
         } else {
@@ -185,10 +190,10 @@ impl Client {
         let body = json!({
             "offset": p.offset, "size": size, "sortField": sort_field,
             "sortType": if p.sort_asc { "ASC" } else { "DESC" },
-            "quoteType": quote_type, "query": p.query.to_json()?, "userId": "", "userIdType": "guid",
+            "quoteType": quote_type, "query": p.query.to_json_in(lang)?, "userId": "", "userIdType": "guid",
         });
         let raw = serde_json::to_vec(&body).map_err(|e| Error::Parse(e.to_string()))?;
-        let check = finance_rate_limit("screener".into());
+        let check = finance_rate_limit("screener".into(), lang);
         let resp = self
             .authed_request(
                 Method::POST,
@@ -198,16 +203,15 @@ impl Client {
                 Some(&check),
             )
             .await;
-        parse_screen("screener", resp)
+        parse_screen("screener", resp, lang)
     }
 
     pub async fn screen_predefined(&self, id: &str, offset: usize, size: usize) -> Result<ScreenResult> {
+        let lang = self.lang();
         if id.trim().is_empty() {
-            return Err(Error::InvalidParams(
-                "rohoo: falta el id del screener predefinido".into(),
-            ));
+            return Err(Error::InvalidParams(Msg::ScreenerMissingId.text(lang)));
         }
-        let size = screen_size(size)?.to_string();
+        let size = screen_size(size, lang)?.to_string();
         let offset = offset.to_string();
         let mut query = SCREEN_QUERY.to_vec();
         query.extend([
@@ -216,7 +220,7 @@ impl Client {
             ("offset", offset.as_str()),
         ]);
         let what = format!("screener {id}");
-        let check = finance_rate_limit(what.clone());
+        let check = finance_rate_limit(what.clone(), lang);
         let resp = self
             .authed_request(
                 Method::GET,
@@ -226,15 +230,19 @@ impl Client {
                 Some(&check),
             )
             .await;
-        parse_screen(&what, resp)
+        parse_screen(&what, resp, lang)
     }
 }
 
-fn screen_size(size: usize) -> Result<usize> {
+fn screen_size(size: usize, lang: Lang) -> Result<usize> {
     if size > SCREEN_MAX_SIZE {
-        return Err(Error::InvalidParams(format!(
-            "rohoo: Yahoo limita el screener a {SCREEN_MAX_SIZE} resultados por página (pedido: {size})"
-        )));
+        return Err(Error::InvalidParams(
+            Msg::ScreenSizeTooBig {
+                max: SCREEN_MAX_SIZE,
+                size,
+            }
+            .text(lang),
+        ));
     }
     Ok(if size == 0 { SCREEN_DEFAULT_SIZE } else { size })
 }
@@ -262,30 +270,37 @@ struct ScreenPage {
     quotes: Vec<Map<String, Value>>,
 }
 
-fn parse_screen(what: &str, resp: Result<Vec<u8>>) -> Result<ScreenResult> {
+fn parse_screen(what: &str, resp: Result<Vec<u8>>, lang: Lang) -> Result<ScreenResult> {
     let raw = match resp {
         Ok(r) => r,
         Err(err) => {
             let api = err
                 .status()
                 .and_then(|s| finance_error_in(s.body.as_bytes()))
-                .map(|e| finance_api_error(what, &e.code, &e.description));
+                .map(|e| finance_api_error(what, &e.code, &e.description, lang));
             return Err(match api {
                 Some(api) => with_source(api, err),
                 None => err,
             });
         }
     };
-    let r: ScreenEnvelope = serde_json::from_slice(&raw)
-        .map_err(|e| Error::Parse(format!("rohoo: no se pudo parsear la respuesta del {what}: {e}")))?;
+    let r: ScreenEnvelope = serde_json::from_slice(&raw).map_err(|e| {
+        Error::Parse(
+            Msg::ResponseParse {
+                what,
+                err: &e.to_string(),
+            }
+            .text(lang),
+        )
+    })?;
     if let Some(e) = r.finance.error {
-        return Err(finance_api_error(what, &e.code, &e.description));
+        return Err(finance_api_error(what, &e.code, &e.description, lang));
     }
     let page = r
         .finance
         .result
         .and_then(|v| v.into_iter().next())
-        .ok_or_else(|| Error::EmptyScreen(format!("rohoo: {what}: respuesta del screener sin resultados")))?;
+        .ok_or_else(|| Error::EmptyScreen(Msg::ScreenEmptyResponse { what }.text(lang)))?;
     Ok(ScreenResult {
         start: page.start,
         count: page.count,
@@ -366,7 +381,7 @@ mod tests {
     #[test]
     fn empty_queries_fail_to_serialize() {
         assert!(Query::default().to_json().is_err());
-        assert_eq!(Query::default().to_string(), "<query vacía>");
+        assert_eq!(Query::default().to_string(), "<empty query>");
         let nested = Query {
             op: "AND",
             operands: vec![Operand::Query(Query::default()), Operand::Query(eq("a", 1))],
@@ -376,8 +391,8 @@ mod tests {
 
     #[test]
     fn size_validation() {
-        assert_eq!(screen_size(0).unwrap(), 25);
-        assert_eq!(screen_size(250).unwrap(), 250);
-        assert!(screen_size(251).is_err());
+        assert_eq!(screen_size(0, Lang::En).unwrap(), 25);
+        assert_eq!(screen_size(250, Lang::En).unwrap(), 250);
+        assert!(screen_size(251, Lang::En).is_err());
     }
 }

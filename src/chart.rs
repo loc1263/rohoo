@@ -14,6 +14,8 @@ use crate::bars::{at_midnight, auto_adjust, Bar, ChartMeta, ChartResult};
 use crate::client::Client;
 use crate::error::{chart_api_error, with_source, ApiErrorBody, Error, Result};
 use crate::json::{as_f64, epoch_to_date};
+use crate::lang::Lang;
+use crate::messages::Msg;
 use crate::util::{encode_query, path_escape};
 
 #[derive(Debug, Clone, Default)]
@@ -47,7 +49,7 @@ impl ChartParams {
         }
     }
 
-    fn query(&self, now: DateTime<Utc>) -> std::result::Result<String, String> {
+    fn query(&self, now: DateTime<Utc>, lang: Lang) -> std::result::Result<String, String> {
         let interval = self.interval.as_deref().filter(|s| !s.is_empty()).unwrap_or("1d");
         let events = self
             .events
@@ -57,22 +59,22 @@ impl ChartParams {
         let range = self.range.as_deref().filter(|s| !s.is_empty());
         let mut pairs: Vec<(&str, String)> = Vec::with_capacity(4);
         match (self.start, self.end, range) {
-            (Some(_), _, Some(_)) => return Err("ChartParams: range y start/end son excluyentes".into()),
+            (Some(_), _, Some(_)) => return Err(Msg::ChartRangeXorDates.text(lang)),
             (Some(start), end, None) => {
                 let end = end.unwrap_or(now);
                 if end <= start {
-                    return Err(format!(
-                        "ChartParams: end ({}) debe ser posterior a start ({})",
-                        end.to_rfc3339(),
-                        start.to_rfc3339()
-                    ));
+                    return Err(Msg::ChartEndNotAfterStart {
+                        end: &end.to_rfc3339(),
+                        start: &start.to_rfc3339(),
+                    }
+                    .text(lang));
                 }
                 pairs.push(("period1", start.timestamp().to_string()));
                 pairs.push(("period2", end.timestamp().to_string()));
             }
-            (None, Some(_), _) => return Err("ChartParams: end requiere start".into()),
+            (None, Some(_), _) => return Err(Msg::ChartEndNeedsStart.text(lang)),
             (None, None, Some(r)) => pairs.push(("range", r.to_string())),
-            (None, None, None) => return Err("ChartParams: falta range o start".into()),
+            (None, None, None) => return Err(Msg::ChartMissingRange.text(lang)),
         }
         pairs.push(("interval", interval.to_string()));
         pairs.push(("events", events.to_string()));
@@ -141,14 +143,15 @@ fn at(arr: &[Option<f64>], i: usize) -> Option<f64> {
 
 impl Client {
     pub async fn chart_range(&self, ticker: &str, p: &ChartParams) -> Result<ChartResult> {
+        let lang = self.lang();
         let query = p
-            .query(Utc::now())
-            .map_err(|e| Error::InvalidParams(format!("rohoo: chart de {ticker}: {e}")))?;
+            .query(Utc::now(), lang)
+            .map_err(|e| Error::InvalidParams(Msg::ChartError { ticker, msg: &e }.text(lang)))?;
         let escaped = path_escape(ticker);
         let build = || format!("{}/v8/finance/chart/{escaped}?{query}", self.base_url());
         let check = |b: &[u8]| {
             let e = parse_chart_body(b)?.chart.error?;
-            Some(chart_api_error(ticker, &e.code, &e.description))
+            Some(chart_api_error(ticker, &e.code, &e.description, lang))
         };
         let body = match self
             .do_authed_check(&Method::GET, &build, None, Some(&check))
@@ -160,16 +163,16 @@ impl Client {
                     .status()
                     .and_then(|s| parse_chart_body(s.body.as_bytes()))
                     .and_then(|r| r.chart.error)
-                    .map(|e| chart_api_error(ticker, &e.code, &e.description));
+                    .map(|e| chart_api_error(ticker, &e.code, &e.description, lang));
                 return Err(match api {
                     Some(api) => with_source(api, err),
                     None => err,
                 });
             }
         };
-        let parsed = parse_chart_body(&body)
-            .ok_or_else(|| Error::Parse(format!("rohoo: no se pudo parsear chart de {ticker}")))?;
-        parsed.into_result(ticker)
+        let parsed =
+            parse_chart_body(&body).ok_or_else(|| Error::Parse(Msg::ChartParse { ticker }.text(lang)))?;
+        parsed.into_result(ticker, lang)
     }
 
     pub async fn daily_bars(
@@ -184,11 +187,12 @@ impl Client {
         let bars = at_midnight(&auto_adjust(&res.bars));
         if bars.is_empty() {
             return Err(Error::NotFound {
-                message: format!(
-                    "rohoo: chart de {ticker} sin barras diarias entre {} y {}",
-                    start.format("%Y-%m-%d"),
-                    end.format("%Y-%m-%d")
-                ),
+                message: Msg::ChartNoDailyBars {
+                    ticker,
+                    start: &start.format("%Y-%m-%d").to_string(),
+                    end: &end.format("%Y-%m-%d").to_string(),
+                }
+                .text(self.lang()),
                 source: None,
             });
         }
@@ -197,9 +201,9 @@ impl Client {
 }
 
 impl ChartResponse {
-    fn into_result(self, ticker: &str) -> Result<ChartResult> {
+    fn into_result(self, ticker: &str, lang: Lang) -> Result<ChartResult> {
         if let Some(e) = self.chart.error {
-            return Err(chart_api_error(ticker, &e.code, &e.description));
+            return Err(chart_api_error(ticker, &e.code, &e.description, lang));
         }
         let res = self
             .chart
@@ -208,7 +212,7 @@ impl ChartResponse {
             .into_iter()
             .next()
             .ok_or_else(|| Error::NotFound {
-                message: format!("rohoo: respuesta de chart vacía para {ticker}"),
+                message: Msg::ChartEmpty { ticker }.text(lang),
                 source: None,
             })?;
 
@@ -318,7 +322,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            p.query(utc(2026, 1, 1)).unwrap(),
+            p.query(utc(2026, 1, 1), Lang::En).unwrap(),
             "range=1y&interval=1d&events=div%2Csplits"
         );
     }
@@ -333,7 +337,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            p.query(utc(2026, 1, 1)).unwrap(),
+            p.query(utc(2026, 1, 1), Lang::En).unwrap(),
             "period1=1577836800&period2=1717200000&interval=1mo&events=div%2Csplit"
         );
     }
@@ -344,7 +348,10 @@ mod tests {
             start: Some(utc(2020, 1, 1)),
             ..Default::default()
         };
-        assert!(p.query(utc(2020, 1, 2)).unwrap().contains("period2=1577923200"));
+        assert!(p
+            .query(utc(2020, 1, 2), Lang::En)
+            .unwrap()
+            .contains("period2=1577923200"));
     }
 
     #[test]
@@ -355,22 +362,33 @@ mod tests {
             start: Some(utc(2020, 1, 1)),
             ..Default::default()
         };
-        assert!(both.query(now).unwrap_err().contains("excluyentes"));
+        assert!(both.query(now, Lang::Es).unwrap_err().contains("excluyentes"));
         let end_only = ChartParams {
             end: Some(now),
             ..Default::default()
         };
-        assert!(end_only.query(now).unwrap_err().contains("end requiere start"));
+        assert!(end_only
+            .query(now, Lang::Es)
+            .unwrap_err()
+            .contains("end requiere start"));
         let backwards = ChartParams {
             start: Some(now),
             end: Some(utc(2020, 1, 1)),
             ..Default::default()
         };
-        assert!(backwards.query(now).unwrap_err().contains("posterior"));
+        assert!(backwards.query(now, Lang::Es).unwrap_err().contains("posterior"));
         assert!(ChartParams::default()
-            .query(now)
+            .query(now, Lang::Es)
             .unwrap_err()
             .contains("falta range"));
+        let localized: Vec<String> = Lang::ALL
+            .iter()
+            .map(|l| ChartParams::default().query(now, *l).unwrap_err())
+            .collect();
+        assert!(localized
+            .iter()
+            .enumerate()
+            .all(|(i, a)| localized[i + 1..].iter().all(|b| a != b)));
     }
 
     #[test]

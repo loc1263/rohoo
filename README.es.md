@@ -1,6 +1,6 @@
 # rohoo
 
-[English](README.md) | Español
+[English](README.md) | Español | [简体中文](README.zh.md) | [日本語](README.ja.md)
 
 Cliente async minimalista en Rust para los endpoints no oficiales de Yahoo Finance. Es lo que [`yfinance`](https://github.com/ranaroussi/yfinance) es para Python, pero para Rust: sin API key y con pocas dependencias (`tokio`, `reqwest`, `serde`, `chrono`).
 
@@ -81,6 +81,7 @@ Los errores se distinguen con `Error::is_not_found()` (símbolo inexistente o de
 
 - **Async.** Las llamadas son `async fn` sobre `tokio`; se cancelan soltando el futuro (o con `tokio::time::timeout`). `Client::with_retry_policy` devuelve un cliente que comparte la misma sesión pero reintenta distinto.
 - **Zonas horarias** vienen de `chrono-tz`, que incluye la base IANA: no hace falta configurar nada en Windows.
+- **Idiomas.** Los mensajes de error y las señales de los indicadores salen en inglés (por defecto), español, chino y japonés: `Client::builder().lang(Lang::Zh)`. Ver [docs/api.es.md](docs/api.es.md#idiomas).
 - **Señales tipadas.** `IndicatorSet` usa `Option<Cross>`, `Option<RsiSignal>` y `Option<BbSignal>`; su `Display` da un texto legible.
 
 ## Documentación

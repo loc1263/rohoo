@@ -96,15 +96,15 @@ fn indicator_set_and_signals_match_reference() {
         set.iter().map(|s| f(s).unwrap_or_default()).collect::<Vec<_>>()
     };
     assert_eq!(
-        text(|s| s.cross_signal.map(|x| x.to_string())),
+        text(|s| s.cross_signal.map(|x| x.text(Lang::Es).to_string())),
         g.strings("set_cross")
     );
     assert_eq!(
-        text(|s| s.rsi_signal.map(|x| x.to_string())),
+        text(|s| s.rsi_signal.map(|x| x.text(Lang::Es).to_string())),
         g.strings("set_rsi_signal")
     );
     assert_eq!(
-        text(|s| s.bb_signal.map(|x| x.to_string())),
+        text(|s| s.bb_signal.map(|x| x.text(Lang::Es).to_string())),
         g.strings("set_bb_signal")
     );
 

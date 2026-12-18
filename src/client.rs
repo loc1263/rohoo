@@ -10,7 +10,9 @@ use url::Url;
 
 use crate::error::{Error, Result};
 use crate::hooks::RequestEvent;
+use crate::lang::Lang;
 use crate::limiter::Limiter;
+use crate::messages::Msg;
 use crate::retry::RetryPolicy;
 
 pub(crate) const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
@@ -27,6 +29,7 @@ pub(crate) struct Config {
     pub(crate) consent_url: String,
     pub(crate) user_agent: String,
     pub(crate) retry: RetryPolicy,
+    pub(crate) lang: Lang,
     pub(crate) limiter: Option<Arc<dyn Limiter>>,
     pub(crate) request_hook: Option<RequestHook>,
     pub(crate) sleeper: Option<Sleeper>,
@@ -60,6 +63,7 @@ pub struct ClientBuilder {
     consent_url: Option<String>,
     user_agent: Option<String>,
     retry: Option<RetryPolicy>,
+    lang: Lang,
     lazy: bool,
     limiter: Option<Arc<dyn Limiter>>,
     request_hook: Option<RequestHook>,
@@ -89,6 +93,11 @@ impl ClientBuilder {
 
     pub fn retry_policy(mut self, p: RetryPolicy) -> Self {
         self.retry = Some(p);
+        self
+    }
+
+    pub fn lang(mut self, lang: Lang) -> Self {
+        self.lang = lang;
         self
     }
 
@@ -125,7 +134,14 @@ impl ClientBuilder {
                 let u = u.trim_end_matches('/').to_string();
                 match Url::parse(&u) {
                     Ok(p) if p.host_str().is_some() => u,
-                    _ => return Err(Error::InvalidParams(format!("rohoo: base URL inválida {u:?}"))),
+                    _ => {
+                        return Err(Error::InvalidParams(
+                            Msg::InvalidBaseUrl {
+                                url: &format!("{u:?}"),
+                            }
+                            .text(self.lang),
+                        ))
+                    }
                 }
             }
             None => DEFAULT_BASE_URL.to_string(),
@@ -147,6 +163,7 @@ impl ClientBuilder {
                         .unwrap_or_else(|| DEFAULT_CONSENT_URL.to_string()),
                     user_agent: self.user_agent.unwrap_or_else(|| USER_AGENT.to_string()),
                     retry: self.retry.unwrap_or_default(),
+                    lang: self.lang,
                     limiter: self.limiter,
                     request_hook: self.request_hook,
                     sleeper: self.sleeper,
@@ -175,6 +192,7 @@ impl Client {
             consent_url: None,
             user_agent: None,
             retry: None,
+            lang: Lang::default(),
             lazy: false,
             limiter: None,
             request_hook: None,
@@ -195,6 +213,10 @@ impl Client {
 
     pub(crate) fn http(&self) -> &reqwest::Client {
         &self.inner.http
+    }
+
+    pub fn lang(&self) -> Lang {
+        self.inner.cfg.lang
     }
 
     pub(crate) fn base_url(&self) -> &str {
@@ -219,10 +241,15 @@ impl Client {
         let body = self
             .do_get(&url)
             .await
-            .map_err(|e| Error::context("no se pudo obtener crumb de Yahoo Finance", e))?;
+            .map_err(|e| Error::context(Msg::CrumbFetch.text(self.lang()), e))?;
         let crumb = String::from_utf8_lossy(&body).trim().to_string();
         if crumb.is_empty() || crumb.contains("<html") {
-            return Err(Error::Parse(format!("respuesta de crumb inválida: {crumb:?}")));
+            return Err(Error::Parse(
+                Msg::CrumbInvalid {
+                    crumb: &format!("{crumb:?}"),
+                }
+                .text(self.lang()),
+            ));
         }
         *self.inner.crumb.write().unwrap_or_else(|e| e.into_inner()) = crumb;
         Ok(())

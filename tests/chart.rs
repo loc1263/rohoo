@@ -177,7 +177,7 @@ async fn empty_result_is_not_found_and_garbage_is_a_parse_error() {
     assert!(c.chart_range("NULL", &p).await.unwrap_err().is_not_found());
     let err = c.chart_range("JUNK", &p).await.unwrap_err();
     assert!(
-        matches!(err, Error::Parse(_)) && err.to_string().contains("no se pudo parsear chart de JUNK"),
+        matches!(err, Error::Parse(_)) && err.to_string().contains("could not parse chart for JUNK"),
         "{err}"
     );
 }
