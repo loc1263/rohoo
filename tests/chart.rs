@@ -48,7 +48,7 @@ async fn sends_periods_and_events_and_parses_the_monthly_fixture() {
         ("SPY", "USD", "ETF")
     );
     assert_eq!(res.meta.location, Tz::America__New_York);
-    // El fixture trae 6 barras: febrero tiene adjclose null (close 480) y mayo ambos null.
+
     assert_eq!(res.bars.len(), 4);
     assert!(res.bars.iter().all(|b| b.time.month() != 2 && b.close != 480.0));
     let first = res.bars[0].time;
@@ -95,7 +95,7 @@ async fn monthly_uses_the_exchange_calendar_month() {
         .unwrap();
     assert_eq!(res.meta.location, Tz::Asia__Tokyo);
     let (dates, adj) = res.monthly();
-    // La barra del 29 de febrero 15:00 UTC es el 1 de marzo en Tokio.
+
     assert_eq!(
         dates,
         vec![
@@ -103,7 +103,7 @@ async fn monthly_uses_the_exchange_calendar_month() {
             Utc.with_ymd_and_hms(2024, 4, 1, 0, 0, 0).unwrap()
         ]
     );
-    // Hay dos barras de abril: gana la de time más reciente.
+
     assert_eq!(adj, vec![3000.0, 3150.0]);
 }
 
@@ -226,7 +226,7 @@ async fn without_adjclose_the_close_is_used_and_null_closes_are_dropped() {
         .unwrap();
     assert_eq!(res.bars.len(), 1);
     assert_eq!((res.bars[0].close, res.bars[0].adj_close), (2.0, 2.0));
-    // El símbolo se escapa en la ruta.
+
     let reqs = s.received_requests().await.unwrap();
     assert!(reqs.iter().any(|r| r.url.path() == "/v8/finance/chart/%5EVIX"));
 }

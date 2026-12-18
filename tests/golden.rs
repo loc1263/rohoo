@@ -1,4 +1,4 @@
-// Compara los indicadores y métricas de riesgo con los valores que calcula gohoo (Go) sobre la misma serie.
+// Compara los indicadores y métricas de riesgo con valores de referencia precalculados sobre la misma serie.
 // Autor: Luis Oyanader C + Claude
 // Fecha: 2026-12-17
 
@@ -14,7 +14,6 @@ impl Golden {
         Golden(serde_json::from_str(&common::fixture("golden_indicators.json")).unwrap())
     }
 
-    /// Columna f64 (los `null` del JSON son NaN).
     fn col(&self, key: &str) -> Vec<f64> {
         self.0[key]
             .as_array()
@@ -39,12 +38,12 @@ fn same(name: &str, got: &[f64], want: &[f64]) {
     assert_eq!(got.len(), want.len(), "{name}: largo");
     for (i, (g, w)) in got.iter().zip(want).enumerate() {
         let ok = (g.is_nan() && w.is_nan()) || (g - w).abs() <= 1e-9 * w.abs().max(1.0);
-        assert!(ok, "{name}[{i}]: rohoo {g} vs gohoo {w}");
+        assert!(ok, "{name}[{i}]: calculado {g} vs referencia {w}");
     }
 }
 
 #[test]
-fn indicators_match_gohoo() {
+fn indicators_match_reference() {
     let g = Golden::load();
     let (h, l, c, v) = (g.col("highs"), g.col("lows"), g.col("closes"), g.col("volumes"));
     let vn = g.col("volumes_nan");
@@ -83,7 +82,7 @@ fn indicators_match_gohoo() {
 }
 
 #[test]
-fn indicator_set_and_signals_match_gohoo() {
+fn indicator_set_and_signals_match_reference() {
     let g = Golden::load();
     let (h, l, c, v) = (g.col("highs"), g.col("lows"), g.col("closes"), g.col("volumes"));
     let set = compute_indicators_columns(&h, &l, &c, &v);
@@ -119,7 +118,7 @@ fn indicator_set_and_signals_match_gohoo() {
 }
 
 #[test]
-fn risk_metrics_match_gohoo() {
+fn risk_metrics_match_reference() {
     let g = Golden::load();
     let c = g.col("closes");
     same("returns", &returns(&c), &g.col("returns"));

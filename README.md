@@ -2,7 +2,7 @@
 
 English | [Español](README.es.md)
 
-A minimalist async Rust client for Yahoo Finance's unofficial endpoints, and a port of the Go library [`gohoo`](https://github.com/loc1263/gohoo). Think of it as what [`yfinance`](https://github.com/ranaroussi/yfinance) is for Python, but for Rust: no API key, and a small dependency set (`tokio`, `reqwest`, `serde`, `chrono`).
+A minimalist async Rust client for Yahoo Finance's unofficial endpoints. Think of it as what [`yfinance`](https://github.com/ranaroussi/yfinance) is for Python, but for Rust: no API key, and a small dependency set (`tokio`, `reqwest`, `serde`, `chrono`).
 
 > **Disclaimer:** rohoo is not affiliated with or endorsed by Yahoo. It uses **unofficial, undocumented** endpoints that may change or stop working without notice, and their use is subject to Yahoo's terms of service. Intended for personal and educational projects; the data is not financial advice and should be verified before being used to trade. Provided "as is" (see [LICENSE](LICENSE)).
 
@@ -77,13 +77,15 @@ Stocks (`AAPL`), ETFs (`SPY`), indices (`^VIX`), currencies (`CLP=X`) and crypto
 
 Errors are told apart with `Error::is_not_found()` (unknown or delisted symbol), `Error::is_rate_limit()` (Yahoo is throttling you) and `Error::is_unauthorized()`; `Error::status()` returns the HTTP status error when there was one.
 
-## Differences from gohoo
+## Design notes
 
-- **Async.** Calls are `async fn`s on `tokio`; there is no `context.Context`, so cancel by dropping the future (or `tokio::time::timeout`). The per-call retry policy of `WithRetryPolicyContext` is `Client::with_retry_policy`, which returns a handle sharing the same session.
+- **Async.** Calls are `async fn`s on `tokio`; cancel by dropping the future (or with `tokio::time::timeout`). `Client::with_retry_policy` returns a handle that shares the same session but retries differently.
 - **Time zones** come from `chrono-tz`, which embeds the IANA database: no extra setup on Windows.
-- **Typed signals.** `IndicatorSet` uses `Option<Cross>`, `Option<RsiSignal>` and `Option<BbSignal>` instead of strings (their `Display` gives the same texts as gohoo).
-- **Not ported:** the deprecated API (`Chart`, `ChartSeries`, `OHLCV`, `QuoteSummary` without context, `FirstResult`). `detect_gaps` works on `Bar`s.
-- The indicators were checked against gohoo's output on the same series (`tests/golden.rs`).
+- **Typed signals.** `IndicatorSet` uses `Option<Cross>`, `Option<RsiSignal>` and `Option<BbSignal>`; their `Display` gives a readable text.
+
+## Documentation
+
+Full reference of every feature, type and function: [docs/api.md](docs/api.md).
 
 ## Tests
 
@@ -91,7 +93,7 @@ Errors are told apart with `Error::is_not_found()` (unknown or delisted symbol),
 cargo test
 ```
 
-No network needed: tests use a local fake Yahoo server (`wiremock`) and responses recorded from the real Yahoo (`tests/testdata/`).
+No network needed: tests use a local fake Yahoo server (`wiremock`) and responses recorded from the real Yahoo (`tests/testdata/`). The indicators are checked against precomputed reference values (`tests/golden.rs`).
 
 ## License
 

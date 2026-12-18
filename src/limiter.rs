@@ -9,13 +9,8 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use tokio::time::Instant;
 
-/// Error que puede devolver un [`Limiter`].
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
-/// Controla el ritmo de las requests de un [`Client`](crate::Client) (ver
-/// `ClientBuilder::limiter`). `wait` se completa cuando se puede hacer la
-/// siguiente request; si devuelve error, la llamada termina sin reintentar.
-/// Cualquier closure `Fn() -> impl Future<Output = Result<(), BoxError>>` lo cumple.
 pub trait Limiter: Send + Sync {
     fn wait(&self) -> BoxFuture<'_, Result<(), BoxError>>;
 }
@@ -30,9 +25,6 @@ where
     }
 }
 
-/// Deja pasar como máximo una request cada `gap`, sin importar cuántas tareas
-/// esperen (se atienden en orden de llegada). Un mismo limitador puede
-/// compartirse entre clientes.
 #[derive(Debug)]
 pub struct IntervalLimiter {
     gap: Duration,
@@ -40,8 +32,6 @@ pub struct IntervalLimiter {
 }
 
 impl IntervalLimiter {
-    /// `IntervalLimiter::new(Duration::from_millis(40))` son unas 25 requests
-    /// por segundo. Con `gap` cero no espera nunca.
     pub fn new(gap: Duration) -> Self {
         IntervalLimiter {
             gap,
@@ -49,8 +39,6 @@ impl IntervalLimiter {
         }
     }
 
-    /// Reserva el próximo turno y devuelve cuándo le toca. Un turno ya
-    /// reservado no se devuelve si el futuro se cancela.
     fn reserve(&self) -> Instant {
         let now = Instant::now();
         let mut next = self.next.lock().unwrap_or_else(|e| e.into_inner());

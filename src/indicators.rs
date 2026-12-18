@@ -34,10 +34,6 @@ impl fmt::Display for BbSignal {
     }
 }
 
-/// Los indicadores técnicos de una barra, alineados por índice con la serie de
-/// entrada (`set[i]` corresponde a `bars[i]`). Los valores que todavía no
-/// tienen suficiente historia (p. ej. `rsi14` en las primeras 14 barras)
-/// quedan en `NaN`. Las señales derivadas son `None` cuando no aplican.
 #[derive(Debug, Clone, PartialEq)]
 pub struct IndicatorSet {
     pub sma20: f64,
@@ -59,29 +55,17 @@ pub struct IndicatorSet {
     pub vwap: f64,
     pub adx14: f64,
 
-    /// `Golden` cuando SMA20 cruza hacia arriba a EMA26 en esta barra, `Death`
-    /// cuando cruza hacia abajo.
     pub cross_signal: Option<Cross>,
-    /// `Overbought` si RSI14 >= 70, `Oversold` si RSI14 <= 30.
+
     pub rsi_signal: Option<RsiSignal>,
-    /// Cuando el cierre queda fuera de las Bandas de Bollinger.
+
     pub bb_signal: Option<BbSignal>,
 }
 
-/// Calcula el conjunto estándar de indicadores de una serie ordenada
-/// cronológicamente: SMA20 y EMA12/26 de cierre, RSI14 (suavizado de Wilder),
-/// MACD(12,26,9), Bandas de Bollinger (20, 2 desviaciones estándar), ATR14,
-/// Oscilador Estocástico(14,3), Williams %R14, ADX14, VWAP anclado al inicio de
-/// la serie, OBV y SMA20 de volumen, más señales derivadas (cruce SMA/EMA, zona
-/// de RSI, ruptura de Bollinger).
-///
-/// Usa los precios tal cual vienen; para indicadores sobre precios ajustados,
-/// pasar [`auto_adjust(bars)`](crate::auto_adjust).
 pub fn compute_indicators(bars: &[Bar]) -> Vec<IndicatorSet> {
     compute_indicators_columns(&highs(bars), &lows(bars), &closes(bars), &volumes(bars))
 }
 
-/// [`compute_indicators`] sobre columnas ya extraídas (del mismo largo).
 pub fn compute_indicators_columns(
     highs: &[f64],
     lows: &[f64],
@@ -133,16 +117,6 @@ pub fn compute_indicators_columns(
         .collect()
 }
 
-// Indicadores sueltos sobre columnas f64, con períodos configurables.
-// Convenciones comunes:
-//  - El resultado está alineado por índice con la entrada y tiene su mismo largo.
-//  - Los puntos sin historia suficiente quedan en NaN.
-//  - Un período < 1 devuelve todo NaN.
-//  - Las funciones con varias columnas devuelven `None` si no tienen todas el mismo largo.
-//  - Un NaN en la entrada se propaga: en las medias móviles, a cada ventana
-//    que lo contiene; en las que acumulan (EMA, RSI, ATR, ADX, MACD, OBV,
-//    VWAP), a todos los puntos siguientes.
-
 fn nan_series(n: usize) -> Vec<f64> {
     vec![f64::NAN; n]
 }
@@ -151,7 +125,6 @@ fn same_len(cols: &[&[f64]]) -> bool {
     cols.iter().all(|c| c.len() == cols[0].len())
 }
 
-/// Media móvil simple de `period` puntos.
 pub fn sma(values: &[f64], period: usize) -> Vec<f64> {
     if period < 1 {
         return nan_series(values.len());
@@ -159,8 +132,6 @@ pub fn sma(values: &[f64], period: usize) -> Vec<f64> {
     ta::sma(values, period)
 }
 
-/// Media móvil exponencial de `period` puntos (factor 2/(period+1)),
-/// semillada con la SMA de los primeros `period` valores no-NaN.
 pub fn ema(values: &[f64], period: usize) -> Vec<f64> {
     if period < 1 {
         return nan_series(values.len());
@@ -168,8 +139,6 @@ pub fn ema(values: &[f64], period: usize) -> Vec<f64> {
     ta::ema(values, period)
 }
 
-/// Relative Strength Index de Wilder de `period` puntos (0..100; 14 es el
-/// estándar). Los primeros `period` valores quedan en NaN.
 pub fn rsi(closes: &[f64], period: usize) -> Vec<f64> {
     if period < 1 {
         return nan_series(closes.len());
@@ -177,9 +146,6 @@ pub fn rsi(closes: &[f64], period: usize) -> Vec<f64> {
     ta::rsi(closes, period)
 }
 
-/// Línea MACD (EMA fast - EMA slow), su señal (EMA de `signal` puntos de la
-/// línea) y el histograma (línea - señal). Devuelve `(line, signal, hist)`; el
-/// estándar es `macd(closes, 12, 26, 9)`.
 pub fn macd(closes: &[f64], fast: usize, slow: usize, signal: usize) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     if fast < 1 || slow < 1 || signal < 1 {
         let n = closes.len();
@@ -188,9 +154,6 @@ pub fn macd(closes: &[f64], fast: usize, slow: usize, signal: usize) -> (Vec<f64
     ta::macd(&ta::ema(closes, fast), &ta::ema(closes, slow), signal)
 }
 
-/// Bandas de Bollinger: la media (SMA de `period` puntos) y las bandas a
-/// `num_std_dev` desviaciones estándar poblacionales de esa ventana. Devuelve
-/// `(upper, middle, lower)`; el estándar es `bollinger(closes, 20, 2.0)`.
 pub fn bollinger(closes: &[f64], period: usize, num_std_dev: f64) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     if period < 1 {
         let n = closes.len();
@@ -199,7 +162,6 @@ pub fn bollinger(closes: &[f64], period: usize, num_std_dev: f64) -> (Vec<f64>, 
     ta::bollinger(closes, period, num_std_dev)
 }
 
-/// Average True Range de Wilder de `period` puntos.
 pub fn atr(highs: &[f64], lows: &[f64], closes: &[f64], period: usize) -> Option<Vec<f64>> {
     if !same_len(&[highs, lows, closes]) {
         return None;
@@ -210,10 +172,6 @@ pub fn atr(highs: &[f64], lows: &[f64], closes: &[f64], period: usize) -> Option
     Some(ta::atr(highs, lows, closes, period))
 }
 
-/// Oscilador Estocástico: %K es la posición del cierre en el rango
-/// máximo/mínimo de las últimas `k_period` barras (0..100; 50 si el rango es
-/// nulo) y %D, la SMA de `d_period` puntos de %K. El estándar es
-/// `stochastic(h, l, c, 14, 3)`.
 pub fn stochastic(
     highs: &[f64],
     lows: &[f64],
@@ -230,7 +188,6 @@ pub fn stochastic(
     Some(ta::stochastic(highs, lows, closes, k_period, d_period))
 }
 
-/// Williams %R de `period` puntos (-100..0; -50 si el rango es nulo).
 pub fn williams_r(highs: &[f64], lows: &[f64], closes: &[f64], period: usize) -> Option<Vec<f64>> {
     if !same_len(&[highs, lows, closes]) {
         return None;
@@ -241,8 +198,6 @@ pub fn williams_r(highs: &[f64], lows: &[f64], closes: &[f64], period: usize) ->
     Some(ta::williams_r(highs, lows, closes, period))
 }
 
-/// Average Directional Index de Wilder de `period` puntos (necesita del orden
-/// de `2 * period` barras antes de su primer valor).
 pub fn adx(highs: &[f64], lows: &[f64], closes: &[f64], period: usize) -> Option<Vec<f64>> {
     if !same_len(&[highs, lows, closes]) {
         return None;
@@ -253,15 +208,10 @@ pub fn adx(highs: &[f64], lows: &[f64], closes: &[f64], period: usize) -> Option
     Some(ta::adx(highs, lows, closes, period))
 }
 
-/// On-Balance Volume: arranca en 0 y suma el volumen si el cierre sube y lo
-/// resta si baja.
 pub fn obv(closes: &[f64], volumes: &[f64]) -> Option<Vec<f64>> {
     same_len(&[closes, volumes]).then(|| ta::obv(closes, volumes))
 }
 
-/// Precio típico (H+L+C)/3 ponderado por volumen, acumulado desde el inicio de
-/// la serie (anclado, no reiniciado por sesión). NaN mientras el volumen
-/// acumulado sea 0.
 pub fn vwap(highs: &[f64], lows: &[f64], closes: &[f64], volumes: &[f64]) -> Option<Vec<f64>> {
     same_len(&[highs, lows, closes, volumes]).then(|| ta::vwap(highs, lows, closes, volumes))
 }
@@ -272,14 +222,6 @@ fn typical_prices(highs: &[f64], lows: &[f64], closes: &[f64]) -> Vec<f64> {
         .collect()
 }
 
-/// Money Flow Index de `period` puntos (0..100; 14 es el estándar): el RSI
-/// ponderado por volumen. El flujo de cada barra es su precio típico (H+L+C)/3
-/// por el volumen y cuenta como positivo o negativo según el precio típico
-/// suba o baje respecto de la barra anterior; el MFI es `100 - 100/(1+r)`, con
-/// `r` = flujo positivo / flujo negativo de las últimas `period` barras. Los
-/// primeros `period` valores quedan en NaN. Sin flujo negativo vale 100 (si
-/// además no hay flujo positivo, NaN). Un NaN en la entrada deja en NaN las
-/// ventanas que lo contienen. `None` si las columnas no tienen el mismo largo.
 pub fn mfi(highs: &[f64], lows: &[f64], closes: &[f64], volumes: &[f64], period: usize) -> Option<Vec<f64>> {
     if !same_len(&[highs, lows, closes, volumes]) {
         return None;
@@ -317,15 +259,6 @@ pub fn mfi(highs: &[f64], lows: &[f64], closes: &[f64], volumes: &[f64], period:
     Some(out)
 }
 
-/// [`mfi`] que, en vez de dejar en NaN toda ventana con un dato faltante,
-/// ignora las barras incompletas: una barra sin high, low, close o volume (o
-/// cuya barra anterior no tiene precio típico) no aporta flujo ni positivo ni
-/// negativo, y el MFI se calcula con las demás barras de la ventana de
-/// `period` barras. Útil con volúmenes que Yahoo deja vacíos de vez en
-/// cuando. Los primeros `period` valores quedan en NaN; sin flujo negativo
-/// vale 100 (NaN si tampoco hay positivo, o si ninguna barra de la ventana
-/// aporta flujo). Sin datos faltantes da lo mismo que [`mfi`]. `None` si las
-/// columnas no tienen el mismo largo.
 pub fn mfi_skip_nan(
     highs: &[f64],
     lows: &[f64],
@@ -342,7 +275,7 @@ pub fn mfi_skip_nan(
         return Some(out);
     }
     let typical = typical_prices(highs, lows, closes);
-    // pos[i] y neg[i] son el flujo de la barra i (0 si la barra no aporta).
+
     let (mut pos, mut neg) = (vec![0.0; n], vec![0.0; n]);
     for i in 1..n {
         let flow = typical[i] * volumes[i];
@@ -371,10 +304,6 @@ pub fn mfi_skip_nan(
     Some(out)
 }
 
-/// Marca los cruces entre una serie rápida y una lenta (p. ej. dos medias
-/// móviles): +1 en la barra en que `fast` pasa a estar por encima de `slow`,
-/// -1 cuando pasa a estar por debajo y 0 si no hay cruce o falta algún valor.
-/// `None` si los largos no coinciden.
 pub fn crossovers(fast: &[f64], slow: &[f64]) -> Option<Vec<i8>> {
     if !same_len(&[fast, slow]) {
         return None;
@@ -461,14 +390,13 @@ mod tests {
 
     #[test]
     fn mfi_known_values() {
-        // Típico = cierre (h = l = c). Flujos: +20 (sube), +30 (sube), -20 (baja).
         let c = [10.0, 11.0, 12.0, 11.0];
         let v = [1.0, 2.0, 2.5, 20.0 / 11.0];
         let out = mfi(&c, &c, &c, &v, 3).unwrap();
         close(&out[..3], &[N, N, N]);
-        // pos = 11*2 + 12*2.5 = 52; neg = 11 * 20/11 = 20 -> 100 - 100/(1 + 52/20).
+
         assert!((out[3] - (100.0 - 100.0 / (1.0 + 52.0 / 20.0))).abs() < 1e-9);
-        // Solo sube: 100; plano: NaN.
+
         close(
             &mfi(&[1.0, 2.0, 3.0], &[1.0, 2.0, 3.0], &[1.0, 2.0, 3.0], &[1.0; 3], 2).unwrap(),
             &[N, N, 100.0],

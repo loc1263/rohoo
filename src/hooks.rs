@@ -8,26 +8,22 @@ use url::Url;
 
 use crate::error::Error;
 
-/// Una request HTTP ya terminada.
 #[derive(Debug)]
 pub struct RequestEvent<'a> {
-    /// Método HTTP ("GET", "POST").
     pub method: &'a str,
-    /// "chart", "quoteSummary", "fundamentals", "quote", "screener",
-    /// "getcrumb", "consent" u "other".
+
     pub endpoint: &'static str,
-    /// Ticker de la request si la URL lo trae (en "quote", la lista separada
-    /// por comas; en "screener" predefinido, su id).
+
     pub symbol: String,
-    /// URL pedida, sin el crumb.
+
     pub url: String,
-    /// Número de intento dentro de la llamada (1 = el primero).
+
     pub attempt: u32,
-    /// Status HTTP, o 0 si no hubo respuesta (error de red).
+
     pub status_code: u16,
-    /// Lo que tardó la request (sin la espera del limiter).
+
     pub duration: Duration,
-    /// Error de la request (`None` si respondió 200).
+
     pub error: Option<&'a Error>,
 }
 

@@ -6,14 +6,6 @@ use std::future::Future;
 
 use futures_util::stream::{self, StreamExt};
 
-/// Corre `f` sobre cada elemento de `items` con hasta `workers` en vuelo a la
-/// vez y devuelve los resultados en el mismo orden que `items` (el resultado
-/// `i` es el del elemento `i`). Sirve para bajar muchos símbolos con un mismo
-/// [`Client`](crate::Client), que es seguro entre tareas; el ritmo de las
-/// requests lo fija `ClientBuilder::limiter`, no `workers`.
-///
-/// `workers` 0 se toma como 1. Cancelar el futuro devuelto cancela los
-/// elementos en curso y no inicia los pendientes.
 pub async fn parallel_map<T, R, E, F, Fut>(items: Vec<T>, workers: usize, f: F) -> Vec<Result<R, E>>
 where
     F: Fn(T) -> Fut,

@@ -13,8 +13,6 @@ use crate::error::{parse_retry_after, Error, Result, StatusError};
 use crate::hooks::RequestEvent;
 use crate::retry::is_retryable_status;
 
-/// Inspecciona un cuerpo con status 200: si devuelve un error de rate limit
-/// (p. ej. un `chart.error` "Too Many Requests") se trata como un 429.
 pub(crate) type BodyCheck<'a> = &'a (dyn Fn(&[u8]) -> Option<Error> + Send + Sync);
 
 impl Client {
@@ -22,8 +20,6 @@ impl Client {
         self.do_attempt(&Method::GET, url, None, 1).await
     }
 
-    /// Una request con el User-Agent del cliente: espera al limiter, si hay, y
-    /// avisa al hook de requests después. `body`, si existe, se manda como JSON.
     async fn do_attempt(
         &self,
         method: &Method,
@@ -51,8 +47,6 @@ impl Client {
         result
     }
 
-    /// Hace la request y devuelve el status (0 si no hubo respuesta) y el
-    /// cuerpo, o un [`Error::Status`] si el status no es 200.
     async fn round_trip(&self, method: &Method, url: &str, body: Option<&[u8]>) -> (u16, Result<Vec<u8>>) {
         let mut req = self
             .http()
@@ -97,7 +91,6 @@ impl Client {
     }
 
     #[cfg(feature = "timeseries")]
-    /// GET con reintentos y renovación del crumb (ver [`do_authed_check`](Self::do_authed_check)).
     pub(crate) async fn do_get_authed(
         &self,
         build_url: &(dyn Fn() -> String + Send + Sync),
@@ -105,13 +98,6 @@ impl Client {
         self.do_authed_check(&Method::GET, build_url, None, None).await
     }
 
-    /// Única implementación de los reintentos y la renovación del crumb.
-    ///
-    /// Errores de red, HTTP 429 y 5xx se reintentan con backoff exponencial; un
-    /// HTTP 401 dispara un `bootstrap` (cookies y crumb nuevos) y se reintenta
-    /// con la URL reconstruida, porque la mayoría de las URL llevan el crumb
-    /// vigente. Con `RetryPolicy::rate_limit`, los 429 tienen su propio
-    /// presupuesto y backoff y no consumen `max_attempts`.
     pub(crate) async fn do_authed_check(
         &self,
         method: &Method,
@@ -124,7 +110,7 @@ impl Client {
         let rnd = || rand::random::<f64>();
         let mut last_err: Option<Error> = None;
         let mut wait = Duration::ZERO;
-        // Intentos que cuentan para max_attempts, y reintentos por rate limit.
+
         let (mut attempts, mut rl_retries) = (0u32, 0u32);
 
         for done in 0u32.. {
@@ -175,7 +161,7 @@ impl Client {
                     _ => {}
                 }
             }
-            // Sin status: error de red (timeout, conexión reiniciada, DNS...), reintentable.
+
             attempts += 1;
             if attempts >= policy.max_attempts {
                 last_err = Some(err);

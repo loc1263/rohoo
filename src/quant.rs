@@ -2,14 +2,10 @@
 // Autor: Luis Oyanader C + Claude
 // Fecha: 2026-12-17
 
-/// Retornos simples `v[i]/v[i-1] - 1`, alineados con `values`: el primero es
-/// NaN, y también los que tienen un valor NaN o un valor anterior 0 o NaN.
 pub fn returns(values: &[f64]) -> Vec<f64> {
     period_returns(values, |cur, prev| cur / prev - 1.0)
 }
 
-/// Retornos logarítmicos `ln(v[i]/v[i-1])`, con las mismas reglas de NaN que
-/// [`returns`] (también NaN si el cociente no es positivo).
 pub fn log_returns(values: &[f64]) -> Vec<f64> {
     period_returns(values, |cur, prev| {
         let ratio = cur / prev;
@@ -33,15 +29,11 @@ fn period_returns(values: &[f64], f: impl Fn(f64, f64) -> f64) -> Vec<f64> {
     out
 }
 
-/// Desviación estándar muestral (n-1) de los retornos no NaN, anualizada con
-/// `sqrt(periods_per_year)` (252 para retornos diarios, 52 semanales, 12
-/// mensuales; 1 para no anualizar). NaN si hay menos de dos retornos válidos o
-/// `periods_per_year <= 0`.
 pub fn volatility(returns: &[f64], periods_per_year: f64) -> f64 {
     if periods_per_year.is_nan() || periods_per_year <= 0.0 {
         return f64::NAN;
     }
-    // Algoritmo de Welford.
+
     let (mut n, mut mean, mut m2) = (0u32, 0.0, 0.0);
     for r in returns.iter().filter(|r| !r.is_nan()) {
         n += 1;
@@ -55,21 +47,15 @@ pub fn volatility(returns: &[f64], periods_per_year: f64) -> f64 {
     (m2 / (n - 1) as f64).sqrt() * periods_per_year.sqrt()
 }
 
-/// La mayor caída desde un máximo previo de una serie.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Drawdown {
-    /// Fracción <= 0 (-0,25 = -25 %); 0 si no hubo caídas, NaN sin valores válidos.
     pub depth: f64,
-    /// Índice del máximo de esa caída.
+
     pub peak: Option<usize>,
-    /// Índice del mínimo de esa caída.
+
     pub trough: Option<usize>,
 }
 
-/// La mayor caída desde un máximo previo de la serie (precios o valor de un
-/// portafolio), con los índices del máximo y del mínimo de esa caída. Ignora
-/// los NaN. Sin caídas devuelve profundidad 0 y sin índices; sin valores
-/// válidos, NaN.
 pub fn max_drawdown(values: &[f64]) -> Drawdown {
     let mut dd = Drawdown {
         depth: 0.0,

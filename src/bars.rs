@@ -8,16 +8,8 @@ use std::time::Duration;
 use chrono::{DateTime, Datelike, TimeZone, Utc};
 use chrono_tz::Tz;
 
-/// Una barra de precio con valores tipados.
-///
-/// Criterio para los `null` de Yahoo: si la respuesta trae la serie `adjclose`,
-/// la barra se descarta cuando su `adj_close` es null (nunca se mezcla un
-/// cierre sin ajustar en una serie ajustada); si no trae `adjclose`,
-/// `adj_close` = `close` y se descartan las barras con `close` null. Cualquier
-/// otro campo null (open, high, low, close o volume) queda en `NaN`, nunca en 0.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bar {
-    /// En la zona horaria del exchange ([`ChartMeta::location`]).
     pub time: DateTime<Tz>,
     pub open: f64,
     pub high: f64,
@@ -27,33 +19,27 @@ pub struct Bar {
     pub volume: f64,
 }
 
-/// Metadatos del símbolo que devuelve chart.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChartMeta {
     pub symbol: String,
     pub currency: String,
     pub instrument_type: String,
     pub exchange_timezone_name: String,
-    /// Zona de `exchange_timezone_name`, o UTC si no existe o no se reconoce.
+
     pub location: Tz,
 }
 
-/// Resultado tipado de `Client::chart_range`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChartResult {
     pub meta: ChartMeta,
-    /// En orden cronológico, sin las barras cuyo `adj_close` es null (ver [`Bar`]).
+
     pub bars: Vec<Bar>,
-    /// Dividendos por fecha `YYYY-MM-DD` (UTC).
+
     pub dividends: BTreeMap<String, f64>,
-    /// Splits por fecha `YYYY-MM-DD` (UTC), como numerador/denominador.
+
     pub splits: BTreeMap<String, f64>,
 }
 
-/// Copia de `bars` ajustada por dividendos y splits, como `auto_adjust=True`
-/// de yfinance: `close` = `adj_close` y open, high y low se escalan con el
-/// mismo factor `adj_close / close`. Si `close` es 0 o NaN, o `adj_close` es
-/// NaN, el factor es 1. `time` y `volume` no cambian.
 pub fn auto_adjust(bars: &[Bar]) -> Vec<Bar> {
     bars.iter()
         .map(|b| {
@@ -76,13 +62,11 @@ pub fn auto_adjust(bars: &[Bar]) -> Vec<Bar> {
 }
 
 impl Bar {
-    /// Fecha de la barra: medianoche del día de `time` en su misma zona (la del
-    /// exchange en las barras de `chart_range`).
     pub fn date(&self) -> DateTime<chrono_tz::Tz> {
         let tz = self.time.timezone();
         let d = self.time.date_naive();
         let midnight = d.and_hms_opt(0, 0, 0).expect("00:00:00 es válida");
-        // En zonas con salto horario a medianoche, la hora no existe o se repite.
+
         tz.from_local_datetime(&midnight)
             .earliest()
             .or_else(|| tz.from_local_datetime(&midnight).latest())
@@ -90,9 +74,6 @@ impl Bar {
     }
 }
 
-/// Copia de `bars` con cada `time` llevado a [`Bar::date`], para indexar velas
-/// diarias, semanales o mensuales por fecha (como yfinance). No usar con
-/// barras intradía: varias quedarían con la misma hora.
 pub fn at_midnight(bars: &[Bar]) -> Vec<Bar> {
     bars.iter()
         .map(|b| Bar {
@@ -103,17 +84,10 @@ pub fn at_midnight(bars: &[Bar]) -> Vec<Bar> {
 }
 
 impl ChartResult {
-    /// [`auto_adjust`] sobre `self.bars`.
     pub fn auto_adjusted(&self) -> Vec<Bar> {
         auto_adjust(&self.bars)
     }
 
-    /// Una observación por mes calendario: la fecha es el día 1 a medianoche
-    /// UTC del mes en que cae la barra según la zona del exchange, y el valor
-    /// es su `adj_close`. Si hay dos barras en el mismo mes (típicamente la
-    /// mensual y la "en vivo" del mes en curso), gana la de `time` más
-    /// reciente; a igual `time`, la que aparece después en `bars`. El
-    /// resultado queda en orden cronológico.
     pub fn monthly(&self) -> (Vec<DateTime<Utc>>, Vec<f64>) {
         let mut by_month: BTreeMap<(i32, u32), (DateTime<chrono_tz::Tz>, f64)> = BTreeMap::new();
         for b in &self.bars {
@@ -136,39 +110,30 @@ fn column(bars: &[Bar], f: impl Fn(&Bar) -> f64) -> Vec<f64> {
     bars.iter().map(f).collect()
 }
 
-/// Los `open` de `bars`.
 pub fn opens(bars: &[Bar]) -> Vec<f64> {
     column(bars, |b| b.open)
 }
 
-/// Los `high` de `bars`.
 pub fn highs(bars: &[Bar]) -> Vec<f64> {
     column(bars, |b| b.high)
 }
 
-/// Los `low` de `bars`.
 pub fn lows(bars: &[Bar]) -> Vec<f64> {
     column(bars, |b| b.low)
 }
 
-/// Los `close` de `bars`.
 pub fn closes(bars: &[Bar]) -> Vec<f64> {
     column(bars, |b| b.close)
 }
 
-/// Los `adj_close` de `bars`.
 pub fn adj_closes(bars: &[Bar]) -> Vec<f64> {
     column(bars, |b| b.adj_close)
 }
 
-/// Los `volume` de `bars`.
 pub fn volumes(bars: &[Bar]) -> Vec<f64> {
     column(bars, |b| b.volume)
 }
 
-/// Un hueco inusual entre dos barras consecutivas: la diferencia de tiempo
-/// entre ellas (`real`) supera `factor` veces el intervalo esperado de la
-/// serie (`expected`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Gap {
     pub from: DateTime<chrono_tz::Tz>,
@@ -177,12 +142,6 @@ pub struct Gap {
     pub real: Duration,
 }
 
-/// Revisa que las barras de `bars` (ordenadas cronológicamente) estén
-/// separadas por aproximadamente el intervalo esperado, inferido como la
-/// mediana de los deltas entre barras consecutivas (robusta frente a fines de
-/// semana y feriados, que son la minoría en datos diarios), y devuelve los
-/// huecos que superan `factor` veces esa mediana. Un `factor` de 5 es un punto
-/// de partida razonable para velas diarias; para intradía puede necesitarse uno menor.
 pub fn detect_gaps(bars: &[Bar], factor: f64) -> Vec<Gap> {
     if bars.len() < 2 {
         return Vec::new();
@@ -294,7 +253,7 @@ mod tests {
     #[test]
     fn monthly_takes_the_exchange_calendar_month() {
         let tokyo = Tz::Asia__Tokyo;
-        // La barra mensual de marzo de Tokio es del 29 de febrero 15:00 UTC.
+
         let t = DateTime::from_timestamp(1_709_218_800, 0)
             .unwrap()
             .with_timezone(&tokyo);

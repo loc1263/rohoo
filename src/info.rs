@@ -10,11 +10,6 @@ use crate::error::{quote_summary_api_error, Error, Result};
 use crate::json::{as_f64, raw_value};
 use crate::util::{encode_query, path_escape};
 
-/// Módulos de quoteSummary que pide [`Client::info`] por defecto, en orden de
-/// prioridad para [`flatten_info`]: si una clave aparece en varios, gana el
-/// primero. `summaryDetail` va primero porque algunos campos de
-/// `defaultKeyStatistics` vienen corruptos en ciertas acciones (p. ej. un
-/// forwardPE de 11836 en vez de 11,2 en acciones chilenas).
 pub fn info_modules() -> Vec<String> {
     [
         "summaryDetail",
@@ -28,7 +23,6 @@ pub fn info_modules() -> Vec<String> {
     .to_vec()
 }
 
-/// Opciones de [`Client::info`] y [`flatten_info`].
 #[derive(Debug, Clone, Default)]
 pub struct InfoOptions {
     modules: Option<Vec<String>>,
@@ -37,8 +31,6 @@ pub struct InfoOptions {
 }
 
 impl InfoOptions {
-    /// Cambia los módulos que se piden y aplanan, y su orden de prioridad (el
-    /// primero gana). Por defecto, [`info_modules`].
     pub fn modules<I, S>(mut self, modules: I) -> Self
     where
         I: IntoIterator<Item = S>,
@@ -48,19 +40,11 @@ impl InfoOptions {
         self
     }
 
-    /// Entrega `dividendYield` en porcentaje (2,79 en vez de 0,0279), como
-    /// `Ticker.info` de yfinance; si falta (los ETF no lo traen en
-    /// `summaryDetail`), se toma `yield`. Por defecto los valores quedan como
-    /// los manda Yahoo (fracción).
     pub fn percent_yield(mut self) -> Self {
         self.percent_yield = true;
         self
     }
 
-    /// Hace que `info` agregue `trailingPegRatio` (que quoteSummary no trae)
-    /// con una request más a fundamentals-timeseries, como `Ticker.info` de
-    /// yfinance. Si esa request falla o Yahoo no tiene el dato, la clave no se
-    /// agrega y `info` no falla. [`flatten_info`] ignora esta opción.
     pub fn trailing_peg(mut self) -> Self {
         self.trailing_peg = true;
         self
@@ -84,8 +68,6 @@ struct SummaryBody {
 }
 
 impl Client {
-    /// Llama a `v10/finance/quoteSummary` con los módulos pedidos y devuelve el
-    /// resultado como un mapa módulo → contenido. Para un mapa plano, ver [`info`](Self::info).
     pub async fn quote_summary<S: AsRef<str>>(
         &self,
         ticker: &str,
@@ -113,16 +95,6 @@ impl Client {
         Ok(merged)
     }
 
-    /// Pide quoteSummary con los módulos por defecto (o los de
-    /// [`InfoOptions::modules`]) y lo aplana con [`flatten_info`]: un mapa plano
-    /// de datos del ticker como `Ticker.info` de yfinance.
-    ///
-    /// ```no_run
-    /// # async fn f(client: rohoo::Client) -> rohoo::Result<()> {
-    /// let info = client.info("AAPL", &rohoo::InfoOptions::default().percent_yield().trailing_peg()).await?;
-    /// let pe = info.get("trailingPE").and_then(rohoo::as_f64);
-    /// # Ok(()) }
-    /// ```
     pub async fn info(&self, ticker: &str, opts: &InfoOptions) -> Result<Map<String, Value>> {
         let qs = self.quote_summary(ticker, &opts.module_list()).await?;
         let mut info = flatten_info(&qs, opts);
@@ -135,12 +107,6 @@ impl Client {
     }
 }
 
-/// Aplana una respuesta de [`Client::quote_summary`] en un mapa clave → valor
-/// al estilo de `Ticker.info` de yfinance: recorre los módulos en orden de
-/// prioridad (ver [`info_modules`]), la primera aparición de cada clave gana,
-/// los números quedan sin el envoltorio `{raw, fmt}` y los valores nulos u
-/// objetos sin `raw` se omiten. Los módulos de `qs` que no están en la lista
-/// se ignoran. No modifica `qs`.
 pub fn flatten_info(qs: &Map<String, Value>, opts: &InfoOptions) -> Map<String, Value> {
     let mut out = Map::new();
     for module in opts.module_list() {

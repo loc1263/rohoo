@@ -16,46 +16,40 @@ use crate::error::{
 };
 use crate::json::{as_f64, as_i64, raw_value};
 
-/// Cuántos símbolos pide [`Client::quotes`] en cada request a Yahoo.
 pub const QUOTE_BATCH_SIZE: usize = 100;
 
-/// Cotización de un símbolo según `/v7/finance/quote`. Los campos tipados son
-/// los más usados (cero si Yahoo no los manda); `raw` trae todos los campos tal cual.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Quote {
     pub symbol: String,
     pub short_name: String,
     pub long_name: String,
-    /// "EQUITY", "ETF", "CURRENCY", "INDEX", "CRYPTOCURRENCY"...
+
     pub quote_type: String,
     pub exchange: String,
     pub full_exchange_name: String,
-    /// Moneda de `price` y `market_cap`.
+
     pub currency: String,
-    /// "REGULAR", "PRE", "POST", "CLOSED"...
+
     pub market_state: String,
 
-    /// regularMarketPrice
     pub price: f64,
-    /// regularMarketPreviousClose
+
     pub previous_close: f64,
-    /// regularMarketChange
+
     pub change: f64,
-    /// regularMarketChangePercent, en porcentaje
+
     pub change_percent: f64,
-    /// regularMarketOpen
+
     pub open: f64,
-    /// regularMarketDayHigh
+
     pub day_high: f64,
-    /// regularMarketDayLow
+
     pub day_low: f64,
-    /// regularMarketVolume
+
     pub volume: f64,
-    /// En `currency`; 0 en índices, monedas y la mayoría de los ETF.
+
     pub market_cap: f64,
 
-    /// regularMarketTime en la zona del exchange (UTC si no se conoce la
-    /// zona); `None` si Yahoo no lo manda.
     pub time: Option<DateTime<Tz>>,
 
     pub raw: Map<String, Value>,
@@ -74,14 +68,6 @@ struct QuoteResponse {
 }
 
 impl Client {
-    /// Pide la cotización de varios símbolos con `/v7/finance/quote`, en lotes
-    /// de [`QUOTE_BATCH_SIZE`] (un request por lote, en serie). Los símbolos
-    /// vacíos y repetidos se descartan; los que Yahoo no conoce no aparecen en
-    /// el resultado (no es un error). El orden es el de Yahoo: para buscar por
-    /// símbolo, indexar por [`Quote::symbol`].
-    ///
-    /// Si un lote falla, el error descarta lo obtenido; para conservar las
-    /// cotizaciones de los lotes anteriores usar [`quotes_partial`](Self::quotes_partial).
     pub async fn quotes<S: AsRef<str>>(&self, symbols: &[S]) -> Result<Vec<Quote>> {
         match self.quotes_partial(symbols).await {
             (out, None) => Ok(out),
@@ -89,8 +75,6 @@ impl Client {
         }
     }
 
-    /// Como [`quotes`](Self::quotes), pero si un lote falla devuelve las
-    /// cotizaciones de los lotes anteriores junto con el error.
     pub async fn quotes_partial<S: AsRef<str>>(&self, symbols: &[S]) -> (Vec<Quote>, Option<Error>) {
         let syms = unique_symbols(symbols);
         let mut out = Vec::new();
@@ -158,8 +142,6 @@ fn unique_symbols<S: AsRef<str>>(symbols: &[S]) -> Vec<String> {
 }
 
 impl Quote {
-    /// Arma una cotización desde un objeto de Yahoo, quitando el envoltorio
-    /// `{raw, fmt}` de los números.
     pub(crate) fn from_map(mut m: Map<String, Value>) -> Quote {
         for v in m.values_mut() {
             *v = raw_value(v);
@@ -197,18 +179,11 @@ impl Quote {
         }
     }
 
-    /// [`shares_outstanding`] de `self.raw`: las acciones en circulación, o 0
-    /// si Yahoo no las informa.
     pub fn shares(&self) -> f64 {
         shares_outstanding(&self.raw)
     }
 }
 
-/// Acciones en circulación de `m`, un mapa de [`Quote::raw`] o el de
-/// [`Client::info`]: `sharesOutstanding` y, si no viene o no es positivo,
-/// `impliedSharesOutstanding` (la cifra que suma todas las clases de
-/// acciones). Acepta los valores planos de `quotes` y los `{"raw": ...}` de
-/// quoteSummary. Devuelve 0 si Yahoo no informa ninguno.
 pub fn shares_outstanding(m: &Map<String, Value>) -> f64 {
     ["sharesOutstanding", "impliedSharesOutstanding"]
         .iter()

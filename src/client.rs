@@ -15,10 +15,8 @@ use crate::retry::RetryPolicy;
 
 pub(crate) const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
 
-/// Host de quoteSummary, fundamentals-timeseries, chart y getcrumb.
 pub(crate) const DEFAULT_BASE_URL: &str = "https://query2.finance.yahoo.com";
 
-/// Fija la cookie de sesión antes de pedir el crumb.
 pub(crate) const DEFAULT_CONSENT_URL: &str = "https://fc.yahoo.com";
 
 pub(crate) type RequestHook = Arc<dyn for<'a> Fn(&RequestEvent<'a>) + Send + Sync>;
@@ -38,15 +36,10 @@ struct Inner {
     http: reqwest::Client,
     cfg: Config,
     crumb: RwLock<String>,
-    /// Serializa el bootstrap perezoso.
+
     boot: tokio::sync::Mutex<()>,
 }
 
-/// Sesión HTTP (cookies + crumb) para hablar con los endpoints no oficiales de
-/// Yahoo Finance.
-///
-/// Es barato de clonar (comparte la sesión) y seguro entre tareas: conviene
-/// uno solo por proceso.
 #[derive(Clone)]
 pub struct Client {
     inner: Arc<Inner>,
@@ -61,7 +54,6 @@ impl std::fmt::Debug for Client {
     }
 }
 
-/// Configura y crea un [`Client`].
 pub struct ClientBuilder {
     http: Option<reqwest::Client>,
     base_url: Option<String>,
@@ -75,56 +67,41 @@ pub struct ClientBuilder {
 }
 
 impl ClientBuilder {
-    /// Usa `http` para todas las requests. Debe haberse creado con
-    /// `cookie_store(true)`: el crumb depende de las cookies de la sesión.
     pub fn http_client(mut self, http: reqwest::Client) -> Self {
         self.http = Some(http);
         self
     }
 
-    /// Cambia el host de chart, quoteSummary, fundamentals-timeseries y
-    /// getcrumb (por defecto `https://query2.finance.yahoo.com`), p. ej. a
-    /// `https://query1.finance.yahoo.com` o a un servidor de prueba.
     pub fn base_url(mut self, url: impl Into<String>) -> Self {
         self.base_url = Some(url.into());
         self
     }
 
-    /// Cambia la URL que fija la cookie de sesión (por defecto `https://fc.yahoo.com`).
     pub fn consent_url(mut self, url: impl Into<String>) -> Self {
         self.consent_url = Some(url.into());
         self
     }
 
-    /// Cambia el header `User-Agent` de todas las requests.
     pub fn user_agent(mut self, ua: impl Into<String>) -> Self {
         self.user_agent = Some(ua.into());
         self
     }
 
-    /// Reemplaza la política de reintentos por defecto.
     pub fn retry_policy(mut self, p: RetryPolicy) -> Self {
         self.retry = Some(p);
         self
     }
 
-    /// `build` no hace ninguna request: el bootstrap de cookie + crumb corre la
-    /// primera vez que un endpoint lo necesita o tras un HTTP 401. Chart nunca
-    /// lo exige.
     pub fn lazy_bootstrap(mut self) -> Self {
         self.lazy = true;
         self
     }
 
-    /// Espera a `l` antes de CADA request HTTP (incluidos los reintentos y el
-    /// bootstrap), para espaciar el tráfico hacia Yahoo.
     pub fn limiter(mut self, l: impl Limiter + 'static) -> Self {
         self.limiter = Some(Arc::new(l));
         self
     }
 
-    /// Llama a `f` después de CADA request HTTP (incluidos los reintentos y el
-    /// bootstrap). Debe ser rápida y segura entre hilos.
     pub fn request_hook<F>(mut self, f: F) -> Self
     where
         F: for<'a> Fn(&RequestEvent<'a>) + Send + Sync + 'static,
@@ -133,8 +110,6 @@ impl ClientBuilder {
         self
     }
 
-    /// Reemplaza la espera entre reintentos (para verificar los retardos en
-    /// tests sin esperar).
     #[doc(hidden)]
     pub fn sleeper<F>(mut self, f: F) -> Self
     where
@@ -144,8 +119,6 @@ impl ClientBuilder {
         self
     }
 
-    /// Crea el cliente; salvo con [`lazy_bootstrap`](Self::lazy_bootstrap),
-    /// obtiene antes la cookie de sesión y el crumb.
     pub async fn build(self) -> Result<Client> {
         let base_url = match self.base_url {
             Some(u) => {
@@ -191,13 +164,10 @@ impl ClientBuilder {
 }
 
 impl Client {
-    /// Crea un cliente ya autenticado (cookie de sesión + crumb) con la
-    /// configuración por defecto. Equivale a `Client::builder().build()`.
     pub async fn new() -> Result<Client> {
         Self::builder().build().await
     }
 
-    /// Empieza a configurar un cliente.
     pub fn builder() -> ClientBuilder {
         ClientBuilder {
             http: None,
@@ -212,9 +182,6 @@ impl Client {
         }
     }
 
-    /// Un cliente que comparte la sesión con este pero usa `p` en lugar de la
-    /// política de reintentos del cliente: por ejemplo, reintentos pacientes en
-    /// un proceso batch y ninguna espera larga dentro de un request web.
     pub fn with_retry_policy(&self, p: RetryPolicy) -> Client {
         Client {
             inner: self.inner.clone(),
@@ -245,10 +212,7 @@ impl Client {
         self.inner.crumb.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// Obtiene la cookie de sesión y el "crumb" que exigen las APIs de
-    /// query1/query2.finance.yahoo.com desde 2024.
     pub(crate) async fn bootstrap(&self) -> Result<()> {
-        // La visita a fc.yahoo.com suele responder 404, pero fija la cookie necesaria.
         let _ = self.do_get(&self.inner.cfg.consent_url).await;
 
         let url = format!("{}/v1/test/getcrumb", self.base_url());
@@ -264,9 +228,6 @@ impl Client {
         Ok(())
     }
 
-    /// Hace el bootstrap si todavía no hay crumb (solo ocurre con
-    /// `lazy_bootstrap`). Varias tareas que llegan a la vez esperan al mismo
-    /// bootstrap en lugar de repetirlo.
     pub(crate) async fn ensure_crumb(&self) -> Result<()> {
         if !self.crumb().is_empty() {
             return Ok(());

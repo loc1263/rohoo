@@ -14,10 +14,8 @@ use crate::error::{
 };
 use crate::json::{as_f64, raw_value};
 
-/// Máximo de resultados por página que acepta el screener de Yahoo.
 pub const SCREEN_MAX_SIZE: usize = 250;
 
-/// Tamaño de página cuando [`ScreenParams::size`] es 0.
 const SCREEN_DEFAULT_SIZE: usize = 25;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -26,9 +24,6 @@ enum Operand {
     Query(Query),
 }
 
-/// Una condición del screener de Yahoo, armada con [`eq`], [`gt`], [`lt`],
-/// [`gte`], [`lte`], [`btwn`], [`is_in`], [`and`] y [`or`]. Su valor por
-/// defecto es una query vacía, que [`Client::screen`] rechaza.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Query {
     op: &'static str,
@@ -43,49 +38,38 @@ fn leaf(op: &'static str, field: &str, values: impl IntoIterator<Item = Value>) 
     Query { op, operands }
 }
 
-/// La condición `field == v` (p. ej. `eq("region", "us")`, `eq("exchange", "NMS")`).
 pub fn eq(field: &str, v: impl Into<Value>) -> Query {
     leaf("EQ", field, [v.into()])
 }
 
-/// La condición `field > v`.
 pub fn gt(field: &str, v: f64) -> Query {
     leaf("GT", field, [v.into()])
 }
 
-/// La condición `field < v`.
 pub fn lt(field: &str, v: f64) -> Query {
     leaf("LT", field, [v.into()])
 }
 
-/// La condición `field >= v`.
 pub fn gte(field: &str, v: f64) -> Query {
     leaf("GTE", field, [v.into()])
 }
 
-/// La condición `field <= v`.
 pub fn lte(field: &str, v: f64) -> Query {
     leaf("LTE", field, [v.into()])
 }
 
-/// La condición `lo <= field <= hi`.
 pub fn btwn(field: &str, lo: f64, hi: f64) -> Query {
     leaf("BTWN", field, [lo.into(), hi.into()])
 }
 
-/// La condición "`field` es alguno de `vs`". Yahoo no tiene un operador
-/// "is-in": se arma como [`or`] de [`eq`], igual que yfinance.
 pub fn is_in<V: Into<Value>>(field: &str, vs: impl IntoIterator<Item = V>) -> Query {
     or(vs.into_iter().map(|v| eq(field, v)))
 }
 
-/// Se cumple si se cumplen todas las condiciones. Con una sola devuelve esa
-/// misma; sin condiciones, una query vacía.
 pub fn and(qs: impl IntoIterator<Item = Query>) -> Query {
     combine("AND", qs)
 }
 
-/// Se cumple si se cumple alguna de las condiciones (mismas reglas que [`and`]).
 pub fn or(qs: impl IntoIterator<Item = Query>) -> Query {
     combine("OR", qs)
 }
@@ -103,14 +87,10 @@ fn combine(op: &'static str, qs: impl IntoIterator<Item = Query>) -> Query {
 }
 
 impl Query {
-    /// Indica si la query está vacía.
     pub fn is_empty(&self) -> bool {
         self.op.is_empty()
     }
 
-    /// Serializa la query en el formato del screener:
-    /// `{"operator":"EQ","operands":["region","us"]}`. Falla si la query, o
-    /// alguna de las anidadas, está vacía.
     pub fn to_json(&self) -> Result<Value> {
         if self.is_empty() {
             return Err(Error::InvalidParams("rohoo: query vacía en el screener".into()));
@@ -128,7 +108,6 @@ impl Query {
 }
 
 impl fmt::Display for Query {
-    /// La query en JSON (útil para logs).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.to_json() {
             Ok(v) => write!(f, "{v}"),
@@ -137,28 +116,21 @@ impl fmt::Display for Query {
     }
 }
 
-/// Una consulta al screener ([`Client::screen`]).
 #[derive(Debug, Clone, Default)]
 pub struct ScreenParams {
-    /// La condición; obligatoria.
     pub query: Query,
-    /// "EQUITY" (por defecto), "ETF", "MUTUALFUND", etc.
+
     pub quote_type: String,
-    /// Primer resultado a devolver (para paginar).
+
     pub offset: usize,
-    /// Tamaño de página: 0 = 25, máximo [`SCREEN_MAX_SIZE`].
+
     pub size: usize,
-    /// Campo de orden; vacío = "ticker". Debe existir para el `quote_type`
-    /// ("intradaymarketcap" vale para EQUITY pero no para ETF, donde se usa
-    /// p. ej. "fundnetassets").
+
     pub sort_field: String,
-    /// Ordena de menor a mayor; por defecto es descendente.
+
     pub sort_asc: bool,
 }
 
-/// Un resultado del screener. Los campos tipados son los más usados (cero si
-/// Yahoo no los manda); `raw` trae todos los campos tal cual, con los números
-/// ya sin el envoltorio `{raw, fmt}`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ScreenQuote {
     pub symbol: String,
@@ -170,25 +142,21 @@ pub struct ScreenQuote {
     pub region: String,
     pub currency: String,
     pub market_cap: f64,
-    /// regularMarketPrice
+
     pub price: f64,
     pub raw: Map<String, Value>,
 }
 
-/// Una página del screener.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ScreenResult {
-    /// Offset de la página.
     pub start: usize,
-    /// Resultados en esta página.
+
     pub count: usize,
-    /// Resultados en total para la query.
+
     pub total: usize,
     pub quotes: Vec<ScreenQuote>,
 }
 
-/// Parámetros fijos de query de los dos endpoints del screener (`formatted=false`:
-/// números sin el envoltorio `{raw, fmt}`).
 const SCREEN_QUERY: [(&str, &str); 4] = [
     ("corsDomain", "finance.yahoo.com"),
     ("formatted", "false"),
@@ -197,23 +165,6 @@ const SCREEN_QUERY: [(&str, &str); 4] = [
 ];
 
 impl Client {
-    /// Consulta el screener de Yahoo (`POST /v1/finance/screener`) y devuelve
-    /// una página de resultados. Los parámetros se validan antes de tocar la
-    /// red. Un error de Yahoo en el cuerpo (`{"finance":{"error":...}}`) se
-    /// devuelve con su código y descripción; "too many requests" cumple
-    /// `is_rate_limit()`.
-    ///
-    /// ```no_run
-    /// use rohoo::screener::{and, eq, gte};
-    /// # async fn f(c: rohoo::Client) -> rohoo::Result<()> {
-    /// let res = c.screen(&rohoo::ScreenParams {
-    ///     query: and([eq("region", "us"), gte("intradaymarketcap", 200e9)]),
-    ///     size: 100,
-    ///     sort_field: "intradaymarketcap".into(),
-    ///     ..Default::default()
-    /// }).await?;
-    /// # Ok(()) }
-    /// ```
     pub async fn screen(&self, p: &ScreenParams) -> Result<ScreenResult> {
         if p.query.is_empty() {
             return Err(Error::InvalidParams(
@@ -250,10 +201,6 @@ impl Client {
         parse_screen("screener", resp)
     }
 
-    /// Consulta un screener predefinido de Yahoo por su id (p. ej.
-    /// `"day_gainers"`, `"day_losers"`, `"most_actives"`,
-    /// `"undervalued_large_caps"`, `"aggressive_small_caps"`). Un id
-    /// inexistente cumple `is_not_found()`.
     pub async fn screen_predefined(&self, id: &str, offset: usize, size: usize) -> Result<ScreenResult> {
         if id.trim().is_empty() {
             return Err(Error::InvalidParams(
@@ -315,8 +262,6 @@ struct ScreenPage {
     quotes: Vec<Map<String, Value>>,
 }
 
-/// Interpreta la respuesta (o el error HTTP, cuyo cuerpo suele traer el
-/// detalle en `finance.error`) de los dos endpoints del screener.
 fn parse_screen(what: &str, resp: Result<Vec<u8>>) -> Result<ScreenResult> {
     let raw = match resp {
         Ok(r) => r,

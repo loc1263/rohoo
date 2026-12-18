@@ -7,52 +7,36 @@ use std::time::Duration;
 
 use crate::error::{Error, StatusError};
 
-/// Intentos totales (1 inicial + reintentos) con la política por defecto.
 pub const MAX_ATTEMPTS: u32 = 4;
 
-/// Base del backoff exponencial entre reintentos (200 ms, 400 ms, 800 ms...).
 pub const RETRY_BASE_DELAY: Duration = Duration::from_millis(200);
 
-/// Callback de [`RetryPolicy::on_retry`]: número de intento que falló (1 = el
-/// primero), su error y la espera que se aplicará.
 pub type OnRetry = Arc<dyn Fn(u32, &Error, Duration) + Send + Sync>;
 
 pub(crate) fn is_retryable_status(code: u16) -> bool {
     code == 429 || code >= 500
 }
 
-/// Cómo reintentan los métodos de red ante errores de red, HTTP 429 y 5xx (un
-/// HTTP 401 renueva el crumb y también consume un intento).
-///
-/// `max_attempts` 0 y `base_delay` cero toman los valores por defecto; los
-/// booleanos se toman tal cual, así que para cambiar solo un campo conviene
-/// partir de [`RetryPolicy::default`].
 #[derive(Clone)]
 pub struct RetryPolicy {
-    /// Total de intentos (1 = sin reintentos). Por defecto 4.
     pub max_attempts: u32,
-    /// Espera antes del primer reintento; se duplica en cada uno. Por defecto 200 ms.
+
     pub base_delay: Duration,
-    /// Tope de cada espera, incluida la de `Retry-After`. Cero = sin tope.
+
     pub max_delay: Duration,
-    /// Suma a la espera una fracción aleatoria de hasta `jitter * espera` (0..1).
+
     pub jitter: f64,
-    /// Reintenta los HTTP 429. Con `false` el 429 se devuelve de inmediato
-    /// (`is_rate_limit()`) para que el llamador aplique su propio cooldown.
+
     pub retry_rate_limit: bool,
-    /// Espera al menos lo que indique el header `Retry-After`.
+
     pub honor_retry_after: bool,
-    /// Se llama antes de cada espera.
+
     pub on_retry: Option<OnRetry>,
-    /// Si es `Some`, los rate limits tienen su propio presupuesto y backoff:
-    /// no consumen `max_attempts` y se ignoran `retry_rate_limit`,
-    /// `base_delay`, `max_delay` y `jitter` para ellos.
+
     pub rate_limit: Option<RateLimitPolicy>,
 }
 
 impl Default for RetryPolicy {
-    /// 4 intentos, backoff exponencial desde 200 ms, sin tope ni jitter,
-    /// reintentando 429 e ignorando `Retry-After`.
     fn default() -> Self {
         RetryPolicy {
             max_attempts: MAX_ATTEMPTS,
@@ -82,20 +66,16 @@ impl std::fmt::Debug for RetryPolicy {
     }
 }
 
-/// Backoff ante rate limits: antes del reintento `n` (1 = el primero) espera
-/// `min(base_delay·2^(n-1), max_delay) + U(0, jitter)`, y al menos el
-/// `Retry-After` de la respuesta si `honor_retry_after` (este no se acota).
 #[derive(Debug, Clone, Default)]
 pub struct RateLimitPolicy {
-    /// Cuántas veces se reintenta un rate limit; 0 = devolverlo de inmediato.
     pub max_retries: u32,
-    /// Espera antes del primer reintento; se duplica en cada uno.
+
     pub base_delay: Duration,
-    /// Tope de la parte exponencial; cero = sin tope.
+
     pub max_delay: Duration,
-    /// Espera aleatoria uniforme adicional entre 0 y `jitter`.
+
     pub jitter: Duration,
-    /// Espera al menos el header `Retry-After`.
+
     pub honor_retry_after: bool,
 }
 
@@ -120,7 +100,6 @@ impl RateLimitPolicy {
 }
 
 impl RetryPolicy {
-    /// Aplica los valores por defecto a los campos en cero.
     pub(crate) fn normalized(mut self) -> Self {
         if self.max_attempts == 0 {
             self.max_attempts = MAX_ATTEMPTS;
@@ -132,7 +111,6 @@ impl RetryPolicy {
         self
     }
 
-    /// Espera antes del intento `attempt` (>= 1) dado el error del anterior.
     pub(crate) fn delay(&self, attempt: u32, last: Option<&StatusError>, rnd: &dyn Fn() -> f64) -> Duration {
         let mut d = self
             .base_delay

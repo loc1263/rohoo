@@ -6,8 +6,6 @@
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 
 #[cfg(any(feature = "chart", feature = "timeseries"))]
-/// Igual que el escape de segmento de ruta de Go: deja sin escapar los
-/// caracteres sin reservar y `$&+=:@`.
 const PATH_SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
     .remove(b'.')

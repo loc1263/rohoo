@@ -12,21 +12,10 @@ use crate::transport::BodyCheck;
 use crate::util::encode_query;
 
 impl Client {
-    /// GET autenticado (cookie + crumb) a un endpoint de Yahoo Finance que
-    /// rohoo no cubre; devuelve el cuerpo tal cual.
-    ///
-    /// `path` es relativo al host del cliente (p. ej. `"/v7/finance/quote"`) o
-    /// una URL absoluta. `query` se agrega a la query y el crumb vigente se
-    /// agrega como `crumb` en cada intento, reemplazando cualquier `crumb` de
-    /// `query`. Usa la misma sesión y política de reintentos que el resto de
-    /// los métodos. Una respuesta distinta de 200 se devuelve como
-    /// [`Error::Status`].
     pub async fn get_json(&self, path: &str, query: &[(&str, &str)]) -> Result<Vec<u8>> {
         self.authed_request(Method::GET, path, query, None, None).await
     }
 
-    /// [`get_json`](Self::get_json) con método POST: `body` se serializa a JSON
-    /// y se manda con `Content-Type: application/json`; sin cuerpo si es `None`.
     pub async fn post_json<B: Serialize + ?Sized>(
         &self,
         path: &str,
@@ -41,7 +30,6 @@ impl Client {
             .await
     }
 
-    /// `get_json`/`post_json` con un check opcional del cuerpo (ver `do_authed_check`).
     pub(crate) async fn authed_request(
         &self,
         method: Method,
@@ -65,8 +53,6 @@ impl Client {
         self.do_authed_check(&method, &build, body, check).await
     }
 
-    /// Arma la URL sin query de `path` y une la query que traiga con `query`
-    /// (la de `query` gana); el crumb de cualquiera de las dos se descarta.
     fn resolve(&self, path: &str, query: &[(&str, &str)]) -> Result<(String, Vec<(String, String)>)> {
         let full = if path.starts_with("http://") || path.starts_with("https://") {
             path.to_string()

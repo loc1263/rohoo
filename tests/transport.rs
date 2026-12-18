@@ -24,7 +24,6 @@ async fn chart(c: &Client) -> rohoo::Result<rohoo::ChartResult> {
     c.chart_range("AAPL", &ChartParams::with_range("1y", "1d")).await
 }
 
-/// `failures` respuestas con `status` y luego el chart correcto.
 async fn flaky(s: &MockServer, status: u16, failures: u64) {
     Mock::given(method("GET"))
         .and(path("/v8/finance/chart/AAPL"))
@@ -52,7 +51,6 @@ async fn bootstrap_fetches_cookie_url_and_crumb_eagerly() {
     assert_eq!(hits(&s, "/consent").await, 1);
     assert_eq!(hits(&s, "/v1/test/getcrumb").await, 1);
 
-    // La cookie fijada por la visita de consentimiento viaja en el siguiente request.
     c.get_json("/x", &[]).await.ok();
     let reqs = s.received_requests().await.unwrap();
     let crumb_req = reqs.iter().find(|r| r.url.path() == "/v1/test/getcrumb").unwrap();
@@ -90,7 +88,7 @@ async fn invalid_base_url_is_rejected() {
 
 #[tokio::test]
 async fn chart_never_needs_the_session() {
-    let s = MockServer::start().await; // sin getcrumb
+    let s = MockServer::start().await;
     serve(&s, "/v8/finance/chart/AAPL", OK_CHART).await;
     chart(&client(&s).await).await.unwrap();
     assert_eq!(hits(&s, "/v1/test/getcrumb").await, 0);
@@ -158,7 +156,6 @@ async fn non_retryable_statuses_return_immediately() {
 
 #[tokio::test]
 async fn network_errors_are_retried() {
-    // Un puerto recién liberado: nadie escucha y la conexión es rechazada.
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -269,7 +266,7 @@ async fn rate_limits_have_their_own_budget_and_honor_retry_after() {
         .await;
     serve(&s, "/v8/finance/chart/AAPL", OK_CHART).await;
     let policy = RetryPolicy {
-        max_attempts: 1, // los 429 no consumen max_attempts
+        max_attempts: 1,
         rate_limit: Some(RateLimitPolicy {
             max_retries: 5,
             base_delay: Duration::from_secs(1),
@@ -371,7 +368,6 @@ async fn too_many_requests_in_a_200_body_uses_the_rate_limit_budget() {
     chart(&c).await.unwrap();
     assert_eq!(*sleeps.lock().unwrap(), vec![ms(10), ms(20)]);
 
-    // Sin RateLimit, el cuerpo 200 se devuelve como error clasificado, sin reintentos.
     let s = server().await;
     serve(&s, "/v8/finance/chart/AAPL", fixture("chart_too_many.json")).await;
     let err = chart(&client(&s).await).await.unwrap_err();

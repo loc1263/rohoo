@@ -16,24 +16,20 @@ use crate::error::{chart_api_error, with_source, ApiErrorBody, Error, Result};
 use crate::json::{as_f64, epoch_to_date};
 use crate::util::{encode_query, path_escape};
 
-/// Parámetros de [`Client::chart_range`]. Se indica `range` o bien `start`
-/// (y opcionalmente `end`), nunca ambos.
 #[derive(Debug, Clone, Default)]
 pub struct ChartParams {
-    /// Rango relativo de Yahoo ("1mo", "5y", "max"...).
     pub range: Option<String>,
-    /// Inicio del período (`period1`). Si existe no se admite `range`.
+
     pub start: Option<DateTime<Utc>>,
-    /// Fin del período (`period2`); `None` = ahora. Requiere `start`.
+
     pub end: Option<DateTime<Utc>>,
-    /// Granularidad de las barras ("1d", "1wk", "1mo"...); `None` = "1d".
+
     pub interval: Option<String>,
-    /// Parámetro `events` de Yahoo; `None` = "div,splits".
+
     pub events: Option<String>,
 }
 
 impl ChartParams {
-    /// Un rango relativo (`"1y"`) con el intervalo dado (`"1d"`).
     pub fn with_range(range: &str, interval: &str) -> Self {
         ChartParams {
             range: Some(range.into()),
@@ -42,7 +38,6 @@ impl ChartParams {
         }
     }
 
-    /// Un período por fechas, con el intervalo dado.
     pub fn between(start: DateTime<Utc>, end: DateTime<Utc>, interval: &str) -> Self {
         ChartParams {
             start: Some(start),
@@ -52,7 +47,6 @@ impl ChartParams {
         }
     }
 
-    /// Arma la query string de chart, validando los parámetros antes de tocar la red.
     fn query(&self, now: DateTime<Utc>) -> std::result::Result<String, String> {
         let interval = self.interval.as_deref().filter(|s| !s.is_empty()).unwrap_or("1d");
         let events = self
@@ -146,11 +140,6 @@ fn at(arr: &[Option<f64>], i: usize) -> Option<f64> {
 }
 
 impl Client {
-    /// Descarga el chart de `ticker` por rango relativo o por fechas
-    /// (`period1`/`period2`) y lo devuelve tipado. Un `{"chart":{"error":...}}`
-    /// de Yahoo se devuelve como error clasificable: `is_not_found()` para
-    /// símbolos sin datos e `is_rate_limit()` para "Too Many Requests",
-    /// incluso con status 200.
     pub async fn chart_range(&self, ticker: &str, p: &ChartParams) -> Result<ChartResult> {
         let query = p
             .query(Utc::now())
@@ -167,7 +156,6 @@ impl Client {
         {
             Ok(b) => b,
             Err(err) => {
-                // Un 404 de chart suele traer el detalle en el cuerpo JSON.
                 let api = err
                     .status()
                     .and_then(|s| parse_chart_body(s.body.as_bytes()))
@@ -184,12 +172,6 @@ impl Client {
         parsed.into_result(ticker)
     }
 
-    /// Descarga las barras diarias de `ticker` entre `start` (inclusive) y
-    /// `end` (exclusivo), ajustadas por splits y dividendos ([`auto_adjust`]) y
-    /// con la hora llevada a la medianoche del día en la zona del exchange
-    /// ([`at_midnight`]). Es `chart_range` con intervalo "1d" más esos dos pasos.
-    ///
-    /// Si Yahoo responde sin ninguna barra, el error cumple `is_not_found()`.
     pub async fn daily_bars(
         &self,
         ticker: &str,
@@ -253,8 +235,7 @@ impl ChartResponse {
             .and_then(|a| a.into_iter().next())
             .and_then(|a| a.adjclose)
             .unwrap_or_default();
-        // Sin serie ajustada (p. ej. algunos índices) se usa el cierre para toda
-        // la serie; con serie ajustada, nunca se completa un hueco con close.
+
         if adjs.is_empty() {
             adjs = closes.clone();
         }
@@ -293,8 +274,6 @@ impl ChartResponse {
     }
 }
 
-/// Extrae dividendos (monto) y splits (numerador/denominador) del objeto
-/// `events` de un resultado de chart, indexados por fecha `YYYY-MM-DD`.
 pub(crate) fn parse_events(events: Option<&Value>) -> (BTreeMap<String, f64>, BTreeMap<String, f64>) {
     let mut dividends = BTreeMap::new();
     let mut splits = BTreeMap::new();
@@ -319,7 +298,6 @@ pub(crate) fn parse_events(events: Option<&Value>) -> (BTreeMap<String, f64>, BT
     (dividends, splits)
 }
 
-/// Zona del exchange; UTC si el nombre está vacío o no se reconoce.
 fn load_location(name: &str) -> Tz {
     name.parse().unwrap_or(Tz::UTC)
 }

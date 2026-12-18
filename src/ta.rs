@@ -10,8 +10,6 @@ fn first_non_nan(values: &[f64]) -> Option<usize> {
     values.iter().position(|v| !v.is_nan())
 }
 
-/// Media móvil simple de `period` puntos; los primeros `period - 1` valores
-/// quedan en NaN por falta de historia.
 pub(crate) fn sma(values: &[f64], period: usize) -> Vec<f64> {
     (0..values.len())
         .map(|i| {
@@ -24,9 +22,6 @@ pub(crate) fn sma(values: &[f64], period: usize) -> Vec<f64> {
         .collect()
 }
 
-/// Media móvil exponencial de `period` puntos, semillada con la SMA de los
-/// primeros `period` valores no-NaN de la serie (lo que permite encadenarla
-/// sobre series que ya empiezan con NaN, como la línea MACD).
 pub(crate) fn ema(values: &[f64], period: usize) -> Vec<f64> {
     let mut out = nans(values.len());
     let Some(start) = first_non_nan(values) else {
@@ -45,9 +40,6 @@ pub(crate) fn ema(values: &[f64], period: usize) -> Vec<f64> {
     out
 }
 
-/// Suavizado de Wilder (usado por ATR/ADX): la semilla es la media simple de
-/// los primeros `period` valores no-NaN, y de ahí en adelante
-/// `out[i] = (out[i-1] * (period-1) + values[i]) / period`.
 pub(crate) fn wilder_smooth(values: &[f64], period: usize) -> Vec<f64> {
     let mut out = nans(values.len());
     let Some(start) = first_non_nan(values) else {
@@ -65,7 +57,6 @@ pub(crate) fn wilder_smooth(values: &[f64], period: usize) -> Vec<f64> {
     out
 }
 
-/// RSI de Wilder sobre `period` puntos. Los primeros `period` valores quedan en NaN.
 pub(crate) fn rsi(closes: &[f64], period: usize) -> Vec<f64> {
     let n = closes.len();
     let mut out = nans(n);
@@ -101,8 +92,6 @@ fn rsi_from_averages(avg_gain: f64, avg_loss: f64) -> f64 {
     100.0 - 100.0 / (1.0 + avg_gain / avg_loss)
 }
 
-/// Línea MACD (rápida - lenta), su señal (EMA de `signal` puntos de la línea)
-/// y el histograma (línea - señal).
 pub(crate) fn macd(fast: &[f64], slow: &[f64], signal: usize) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let line: Vec<f64> = fast.iter().zip(slow).map(|(f, s)| f - s).collect();
     let sig = ema(&line, signal);
@@ -110,9 +99,6 @@ pub(crate) fn macd(fast: &[f64], slow: &[f64], signal: usize) -> (Vec<f64>, Vec<
     (line, sig, hist)
 }
 
-/// Bandas de Bollinger: banda media (SMA de `period` puntos) y bandas
-/// superior/inferior a `num_std_dev` desviaciones estándar poblacionales de
-/// esa misma ventana. Devuelve `(upper, middle, lower)`.
 pub(crate) fn bollinger(closes: &[f64], period: usize, num_std_dev: f64) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let middle = sma(closes, period);
     let n = closes.len();
@@ -132,8 +118,6 @@ pub(crate) fn bollinger(closes: &[f64], period: usize, num_std_dev: f64) -> (Vec
     (upper, middle, lower)
 }
 
-/// On-Balance Volume: arranca en 0 y acumula +volumen si el cierre sube,
-/// -volumen si baja, y se mantiene igual si no cambia.
 pub(crate) fn obv(closes: &[f64], volumes: &[f64]) -> Vec<f64> {
     let mut out = vec![0.0; closes.len()];
     for i in 1..closes.len() {
@@ -148,8 +132,6 @@ pub(crate) fn obv(closes: &[f64], volumes: &[f64]) -> Vec<f64> {
     out
 }
 
-/// True Range de cada barra: el mayor entre el rango intradía y la distancia
-/// al cierre anterior (la primera barra usa solo el rango intradía).
 pub(crate) fn true_range(highs: &[f64], lows: &[f64], closes: &[f64]) -> Vec<f64> {
     (0..closes.len())
         .map(|i| {
@@ -159,7 +141,7 @@ pub(crate) fn true_range(highs: &[f64], lows: &[f64], closes: &[f64]) -> Vec<f64
             }
             let hc = (highs[i] - closes[i - 1]).abs();
             let lc = (lows[i] - closes[i - 1]).abs();
-            // f64::max ignora el NaN, así que se propaga a mano como math.Max de Go.
+
             [hl, hc, lc].into_iter().fold(f64::NEG_INFINITY, |a, b| {
                 if a.is_nan() || b.is_nan() {
                     f64::NAN
@@ -171,13 +153,10 @@ pub(crate) fn true_range(highs: &[f64], lows: &[f64], closes: &[f64]) -> Vec<f64
         .collect()
 }
 
-/// Average True Range: suavizado de Wilder sobre el True Range.
 pub(crate) fn atr(highs: &[f64], lows: &[f64], closes: &[f64], period: usize) -> Vec<f64> {
     wilder_smooth(&true_range(highs, lows, closes), period)
 }
 
-/// Máximo y mínimo de la ventana de `period` barras que termina en `i`,
-/// propagando NaN.
 fn window_range(highs: &[f64], lows: &[f64], i: usize, period: usize) -> (f64, f64) {
     let (mut hh, mut ll) = (highs[i], lows[i]);
     for j in i + 1 - period..=i {
@@ -203,9 +182,6 @@ fn nan_min(a: f64, b: f64) -> f64 {
     }
 }
 
-/// Oscilador Estocástico: %K es la posición del cierre dentro del rango
-/// máximo/mínimo de las últimas `k_period` barras (0-100), y %D es la SMA de
-/// `d_period` puntos de %K.
 pub(crate) fn stochastic(
     highs: &[f64],
     lows: &[f64],
@@ -230,7 +206,6 @@ pub(crate) fn stochastic(
     (k, d)
 }
 
-/// Williams %R de `period` puntos: igual que %K del estocástico pero en escala -100..0.
 pub(crate) fn williams_r(highs: &[f64], lows: &[f64], closes: &[f64], period: usize) -> Vec<f64> {
     (0..closes.len())
         .map(|i| {
@@ -247,8 +222,6 @@ pub(crate) fn williams_r(highs: &[f64], lows: &[f64], closes: &[f64], period: us
         .collect()
 }
 
-/// Precio promedio ponderado por volumen, acumulado desde el inicio de la
-/// serie (VWAP "anclado", no reiniciado por sesión).
 pub(crate) fn vwap(highs: &[f64], lows: &[f64], closes: &[f64], volumes: &[f64]) -> Vec<f64> {
     let (mut cum_pv, mut cum_vol) = (0.0, 0.0);
     (0..closes.len())
@@ -265,9 +238,6 @@ pub(crate) fn vwap(highs: &[f64], lows: &[f64], closes: &[f64], volumes: &[f64])
         .collect()
 }
 
-/// Average Directional Index de Wilder: del movimiento direccional (+DM/-DM)
-/// y el True Range, ambos suavizados, se deriva el DX de cada barra y luego se
-/// suaviza de nuevo. Necesita del orden de `2 * period` barras para su primer valor.
 pub(crate) fn adx(highs: &[f64], lows: &[f64], closes: &[f64], period: usize) -> Vec<f64> {
     let n = closes.len();
     let (mut plus_dm, mut minus_dm) = (vec![0.0; n], vec![0.0; n]);
@@ -303,16 +273,13 @@ pub(crate) fn adx(highs: &[f64], lows: &[f64], closes: &[f64], period: usize) ->
     wilder_smooth(&dx, period)
 }
 
-/// Cruce entre una media rápida y una lenta en una barra.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cross {
-    /// La rápida cruza hacia arriba a la lenta.
     Golden,
-    /// La rápida cruza hacia abajo a la lenta.
+
     Death,
 }
 
-/// Cruces entre una media rápida (`fast`) y una lenta (`slow`).
 pub(crate) fn cross_signals(fast: &[f64], slow: &[f64]) -> Vec<Option<Cross>> {
     let mut out = vec![None; fast.len()];
     for i in 1..fast.len() {
@@ -333,12 +300,10 @@ pub(crate) fn cross_signals(fast: &[f64], slow: &[f64]) -> Vec<Option<Cross>> {
     out
 }
 
-/// Zona del RSI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RsiSignal {
-    /// RSI >= 70.
     Overbought,
-    /// RSI <= 30.
+
     Oversold,
 }
 
@@ -358,12 +323,10 @@ pub(crate) fn rsi_signals(rsi: &[f64]) -> Vec<Option<RsiSignal>> {
         .collect()
 }
 
-/// Posición del cierre respecto de las Bandas de Bollinger.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BbSignal {
-    /// El cierre queda sobre la banda superior.
     AboveUpper,
-    /// El cierre queda bajo la banda inferior.
+
     BelowLower,
 }
 
@@ -412,7 +375,7 @@ mod tests {
         close(&ema(&[N, N, 1.0, 2.0, 3.0, 4.0], 3), &[N, N, N, N, 2.0, 3.0]);
         close(&ema(&[1.0, 2.0], 3), &[N, N]);
         close(&ema(&[N, N], 1), &[N, N]);
-        // k = 0.5 con period 3.
+
         close(&ema(&[3.0, 3.0, 3.0, 5.0], 3), &[N, N, 3.0, 4.0]);
     }
 
@@ -424,12 +387,11 @@ mod tests {
 
     #[test]
     fn rsi_matches_wilder_on_known_data() {
-        // Serie del libro de Wilder: gana 1 y pierde 1 alternando, RSI inicial 50.
         let c = [10.0, 11.0, 10.0, 11.0, 10.0];
         let r = rsi(&c, 2);
         close(&r[..2], &[N, N]);
         assert_eq!(r[2], 50.0);
-        // Todo sube: RSI 100. Plano: 50.
+
         close(&rsi(&[1.0, 2.0, 3.0, 4.0], 2), &[N, N, 100.0, 100.0]);
         close(&rsi(&[5.0, 5.0, 5.0, 5.0], 2), &[N, N, 50.0, 50.0]);
         close(&rsi(&[1.0, 2.0], 2), &[N, N]);
@@ -475,12 +437,12 @@ mod tests {
         let l = [8.0, 9.0, 10.0, 11.0];
         let c = [9.0, 11.0, 13.0, 12.0];
         let (k, d) = stochastic(&h, &l, &c, 3, 2);
-        // Ventana [0..=2]: hh 14, ll 8 -> 100*(13-8)/6; [1..=3]: hh 14, ll 9 -> 100*(12-9)/5.
+
         close(&k, &[N, N, 100.0 * 5.0 / 6.0, 60.0]);
         close(&d, &[N, N, N, (100.0 * 5.0 / 6.0 + 60.0) / 2.0]);
         let w = williams_r(&h, &l, &c, 3);
         close(&w, &[N, N, -100.0 * 1.0 / 6.0, -100.0 * 2.0 / 5.0]);
-        // Rango nulo.
+
         let (k, _) = stochastic(&[5.0, 5.0], &[5.0, 5.0], &[5.0, 5.0], 2, 1);
         close(&k, &[N, 50.0]);
         close(&williams_r(&[5.0, 5.0], &[5.0, 5.0], &[5.0, 5.0], 2), &[N, -50.0]);

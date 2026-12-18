@@ -16,8 +16,6 @@ async fn client_no_retry_sleep(s: &MockServer) -> Client {
     builder(s).sleeper(|_| Box::pin(async {})).build().await.unwrap()
 }
 
-// ---- quotes ----
-
 #[tokio::test]
 async fn quotes_parses_the_mixed_fixture() {
     let s = server().await;
@@ -64,7 +62,7 @@ async fn quotes_dedups_batches_and_keeps_partial_results() {
     let s = server().await;
     let n = QUOTE_BATCH_SIZE + 5;
     let symbols: Vec<String> = (0..n).map(|i| format!("S{i}")).collect();
-    // Primer lote bien; el segundo falla con un 400 que trae el detalle en el cuerpo.
+
     Mock::given(method("GET"))
         .and(path("/v7/finance/quote"))
         .and(wiremock::matchers::query_param(
@@ -85,7 +83,7 @@ async fn quotes_dedups_batches_and_keeps_partial_results() {
     let c = client_no_retry_sleep(&s).await;
 
     let mut input: Vec<&str> = symbols.iter().map(String::as_str).collect();
-    input.extend(["", "  ", "S0", " S1"]); // vacíos y repetidos se descartan
+    input.extend(["", "  ", "S0", " S1"]);
     let (got, err) = c.quotes_partial(&input).await;
     assert_eq!(got.iter().map(|q| q.symbol.as_str()).collect::<Vec<_>>(), ["S0"]);
     let err = err.unwrap();
@@ -130,8 +128,6 @@ async fn quotes_error_in_a_200_body() {
     ));
 }
 
-// ---- info / quoteSummary ----
-
 #[tokio::test]
 async fn info_flattens_quote_summary_with_the_default_modules() {
     let s = server().await;
@@ -144,7 +140,6 @@ async fn info_flattens_quote_summary_with_the_default_modules() {
     let c = client(&s).await;
     let info = c.info("COPEC.SN", &InfoOptions::default()).await.unwrap();
 
-    // summaryDetail va primero: el forwardPE corrupto de defaultKeyStatistics no gana.
     assert_eq!(info["forwardPE"], json!(11.162578));
     assert_eq!(info["dividendYield"], json!(0.0279));
     assert_eq!(info["symbol"], json!("COPEC.SN"));
@@ -269,8 +264,6 @@ async fn quote_summary_errors_are_classified() {
     assert!(c.quote_summary("EMPTY", &["price"]).await.unwrap().is_empty());
 }
 
-// ---- fundamentals-timeseries ----
-
 #[tokio::test]
 async fn fundamentals_timeseries_parses_the_recorded_response() {
     let s = server().await;
@@ -325,8 +318,6 @@ async fn trailing_peg_returns_none_without_data() {
     .await;
     assert_eq!(client(&s).await.trailing_peg("X").await.unwrap(), None);
 }
-
-// ---- screener ----
 
 #[tokio::test]
 async fn screen_posts_the_query_and_parses_the_page() {

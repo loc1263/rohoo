@@ -22,7 +22,6 @@ pub fn json_response(status: u16, body: impl Into<String>) -> ResponseTemplate {
     ResponseTemplate::new(status).set_body_raw(body.into(), "application/json")
 }
 
-/// Servidor falso con `/v1/test/getcrumb` ya montado; `/consent` responde 404 como fc.yahoo.com.
 pub async fn server() -> MockServer {
     let s = MockServer::start().await;
     Mock::given(method("GET"))
@@ -33,7 +32,6 @@ pub async fn server() -> MockServer {
     s
 }
 
-/// Monta `body` como respuesta 200 a un GET de `p`.
 pub async fn serve(s: &MockServer, p: &str, body: impl Into<String>) {
     Mock::given(method("GET"))
         .and(path(p))
@@ -53,7 +51,6 @@ pub async fn client(s: &MockServer) -> Client {
     builder(s).build().await.unwrap()
 }
 
-/// Un cliente cuyas esperas entre reintentos no duermen: devuelve también los retardos pedidos.
 pub async fn client_recording_sleeps(
     s: &MockServer,
     b: ClientBuilder,
@@ -74,7 +71,6 @@ pub async fn client_recording_sleeps(
     (c, sleeps)
 }
 
-/// Cantidad de requests recibidas por `p`.
 pub async fn hits(s: &MockServer, p: &str) -> usize {
     s.received_requests()
         .await

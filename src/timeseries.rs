@@ -10,23 +10,18 @@ use crate::error::{Error, Result};
 use crate::json::{as_f64, get_path};
 use crate::util::{encode_query, path_escape};
 
-/// Una observación de fundamentals-timeseries.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Point {
-    /// asOfDate, `YYYY-MM-DD`.
     pub date: String,
-    /// "3M", "12M", "TTM"...
+
     pub period_type: String,
-    /// currencyCode (vacío en ratios como trailingPegRatio).
+
     pub currency: String,
-    /// reportedValue.raw
+
     pub value: f64,
 }
 
 impl Client {
-    /// Llama al endpoint de fundamentals-timeseries (últimos 6 años) para un
-    /// conjunto de tipos (p. ej. `annualTotalRevenue`, `quarterlyNetIncome`) y
-    /// devuelve la respuesta tal cual; para extraer una serie, ver [`timeseries_points`].
     pub async fn fundamentals_timeseries<S: AsRef<str>>(&self, ticker: &str, types: &[S]) -> Result<Value> {
         let now = Utc::now();
         let period2 = now.timestamp().to_string();
@@ -57,9 +52,6 @@ impl Client {
         })
     }
 
-    /// Último `trailingPegRatio` de `ticker`, que Yahoo publica en
-    /// fundamentals-timeseries y no en quoteSummary (yfinance lo agrega a
-    /// `Ticker.info` desde ahí). `None` si Yahoo no tiene el dato.
     pub async fn trailing_peg(&self, ticker: &str) -> Result<Option<f64>> {
         let data = self
             .fundamentals_timeseries(ticker, &["trailingPegRatio"])
@@ -70,10 +62,6 @@ impl Client {
     }
 }
 
-/// Extrae de una respuesta de [`Client::fundamentals_timeseries`] las
-/// observaciones del tipo dado (p. ej. `"quarterlyTotalRevenue"`), la más
-/// reciente primero y sin las que no traen fecha o valor. Vacío si el tipo no
-/// está en la respuesta.
 pub fn timeseries_points(data: &Value, typ: &str) -> Vec<Point> {
     let mut out = Vec::new();
     let results = get_path(data, &["timeseries", "result"]).and_then(Value::as_array);
@@ -93,24 +81,18 @@ pub fn timeseries_points(data: &Value, typ: &str) -> Vec<Point> {
             });
         }
     }
-    out.sort_by(|a, b| b.date.cmp(&a.date)); // estable: conserva el orden de las fechas iguales
+    out.sort_by(|a, b| b.date.cmp(&a.date));
     out
 }
 
-/// La observación más reciente de `points` (la primera, como las deja
-/// [`timeseries_points`]).
 pub fn latest_point(points: &[Point]) -> Option<&Point> {
     points.first()
 }
 
-/// La observación de `points` con la fecha dada (`YYYY-MM-DD`, la de
-/// asOfDate). Sirve para alinear varias series por fecha de cierre.
 pub fn point_on<'a>(points: &'a [Point], date: &str) -> Option<&'a Point> {
     points.iter().find(|p| p.date == date)
 }
 
-/// Las observaciones de `points` cuyo `period_type` es el dado ("3M"
-/// trimestral, "12M" anual, "TTM"...), en el mismo orden.
 pub fn filter_period_type(points: &[Point], period_type: &str) -> Vec<Point> {
     points
         .iter()
@@ -119,9 +101,6 @@ pub fn filter_period_type(points: &[Point], period_type: &str) -> Vec<Point> {
         .collect()
 }
 
-/// Suma el valor de las `n` observaciones más recientes de `points`; con
-/// series trimestrales y `n` = 4 da el acumulado de 12 meses (TTM). `None` si
-/// `n` < 1 o `points` tiene menos de `n` observaciones.
 pub fn sum_last(points: &[Point], n: usize) -> Option<f64> {
     if n < 1 || points.len() < n {
         return None;
