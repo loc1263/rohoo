@@ -1,0 +1,62 @@
+[package]
+name = "rohoo"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Minimalist async client for Yahoo Finance's unofficial endpoints (Rust port of gohoo)"
+license = "MIT"
+readme = "README.md"
+keywords = ["finance", "yahoo", "stocks", "indicators"]
+categories = ["api-bindings", "finance"]
+
+[features]
+default = ["rustls-tls", "chart", "quote", "info", "timeseries", "screener", "indicators"]
+
+# Capa de red: Client, reintentos, limitador de ritmo, hooks, get_json/post_json y el módulo json.
+client = ["dep:reqwest", "dep:tokio", "dep:futures-util", "dep:url", "dep:rand", "dep:percent-encoding", "dep:serde", "dep:serde_json", "dep:thiserror"]
+# Un feature por endpoint; todos requieren `client`. `info` usa `timeseries` para el PEG trailing.
+chart = ["client"]
+quote = ["client"]
+info = ["timeseries"]
+timeseries = ["client"]
+screener = ["client"]
+# Indicadores técnicos y métricas de riesgo: cálculo puro, sin red.
+indicators = []
+# Backend TLS de reqwest: sin uno de los dos, `client` solo habla http.
+rustls-tls = ["client", "reqwest/rustls-tls"]
+native-tls = ["client", "reqwest/native-tls"]
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+chrono-tz = "0.10"
+futures-util = { version = "0.3", default-features = false, features = ["std"], optional = true }
+percent-encoding = { version = "2", optional = true }
+rand = { version = "0.9", default-features = false, features = ["std", "thread_rng"], optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["cookies", "gzip"], optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+thiserror = { version = "2", optional = true }
+tokio = { version = "1", features = ["sync", "time"], optional = true }
+url = { version = "2", optional = true }
+
+[dev-dependencies]
+futures-util = "0.3"
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "test-util"] }
+wiremock = "0.6"
+
+[[test]]
+name = "chart"
+required-features = ["chart"]
+
+[[test]]
+name = "endpoints"
+required-features = ["chart", "quote", "info", "timeseries", "screener"]
+
+[[test]]
+name = "golden"
+required-features = ["indicators", "client"]
+
+[[test]]
+name = "transport"
+required-features = ["chart", "quote"]
